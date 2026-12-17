@@ -1,0 +1,71 @@
+#!/bin/sh
+# espresso-battery-guard: power the tablet off cleanly before the battery is empty.
+#
+# The battery of this device must never reach 0%: it bootloops and has to be opened
+# to recover. The mainline kernel has no charger driver (status is "Unknown"), so
+# the fuel gauge's average current is used to decide whether the battery is draining.
+#
+# Configuration: /etc/espresso-battery-guard.conf (shell variables, all optional).
+set -u
+
+[ -r /etc/espresso-battery-guard.conf ] && . /etc/espresso-battery-guard.conf
+
+# Defaults; the environment or the config file can override them.
+: "${SHUTDOWN_PCT:=15}"      # power off at or below this capacity while discharging
+: "${WARN_PCT:=30}"          # log a warning at or below this capacity while discharging
+: "${DISCHARGE_UA:=-50000}"  # current_avg below this (uA) counts as discharging
+: "${CONFIRM_SAMPLES:=5}"    # consecutive samples required before powering off
+: "${INTERVAL:=60}"          # seconds between samples
+: "${DRY_RUN:=0}"            # 1 = only log what would happen
+
+log() { echo "$*"; }
+
+find_battery() {
+	for d in /sys/class/power_supply/*; do
+		[ "$(cat "$d/type" 2>/dev/null)" = "Battery" ] && { echo "$d"; return 0; }
+	done
+	return 1
+}
+
+BAT=$(find_battery) || { log "no battery power_supply found, exiting"; exit 1; }
+log "monitoring $BAT (shutdown<=${SHUTDOWN_PCT}%, warn<=${WARN_PCT}%, discharging<${DISCHARGE_UA}uA, confirm=${CONFIRM_SAMPLES}x${INTERVAL}s, dry_run=${DRY_RUN})"
+
+low_count=0
+state=""
+while :; do
+	cap=$(cat "$BAT/capacity" 2>/dev/null)
+	cur=$(cat "$BAT/current_avg" 2>/dev/null || cat "$BAT/current_now" 2>/dev/null)
+	case "$cap$cur" in
+	*[!0-9-]* | "")
+		log "could not read capacity/current (cap='$cap' cur='$cur')"
+		sleep "$INTERVAL"
+		continue
+		;;
+	esac
+
+	if [ "$cur" -lt "$DISCHARGE_UA" ]; then new_state=discharging; else new_state=supplied; fi
+	if [ "$new_state" != "$state" ]; then
+		log "power state: $new_state (capacity=${cap}% current_avg=$((cur / 1000))mA)"
+		state=$new_state
+	fi
+
+	if [ "$state" = discharging ] && [ "$cap" -le "$SHUTDOWN_PCT" ]; then
+		low_count=$((low_count + 1))
+		log "battery low: ${cap}% while discharging ($low_count/$CONFIRM_SAMPLES)"
+		if [ "$low_count" -ge "$CONFIRM_SAMPLES" ]; then
+			log "powering off to protect the battery"
+			if [ "$DRY_RUN" = 1 ]; then
+				log "dry run: not powering off"
+			else
+				systemctl poweroff
+				exit 0
+			fi
+		fi
+	else
+		low_count=0
+		if [ "$state" = discharging ] && [ "$cap" -le "$WARN_PCT" ]; then
+			log "warning: ${cap}% and discharging"
+		fi
+	fi
+	sleep "$INTERVAL"
+done

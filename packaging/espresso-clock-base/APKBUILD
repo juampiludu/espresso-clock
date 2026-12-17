@@ -1,0 +1,32 @@
+# Maintainer: espresso-clock project
+# Base system customizations for the espresso-clock image
+# (Samsung Galaxy Tab 2 7.0, samsung-espresso7).
+pkgname=espresso-clock-base
+pkgver=0.1.0
+pkgrel=0
+pkgdesc="espresso-clock base: WiFi firmware workaround and battery guard"
+url="https://github.com/juampiludu/espresso-clock"
+arch="noarch"
+license="MIT"
+depends="systemd"
+options="!check" # shell script and config files only
+source="
+	espresso-brcmfmac.conf
+	espresso-battery-guard
+	espresso-battery-guard.conf
+	espresso-battery-guard.service
+	80-espresso-clock.preset
+	"
+
+package() {
+	install -Dm644 "$srcdir"/espresso-brcmfmac.conf \
+		"$pkgdir"/usr/lib/modprobe.d/espresso-brcmfmac.conf
+	install -Dm755 "$srcdir"/espresso-battery-guard \
+		"$pkgdir"/usr/bin/espresso-battery-guard
+	install -Dm644 "$srcdir"/espresso-battery-guard.conf \
+		"$pkgdir"/etc/espresso-battery-guard.conf
+	install -Dm644 "$srcdir"/espresso-battery-guard.service \
+		"$pkgdir"/usr/lib/systemd/system/espresso-battery-guard.service
+	install -Dm644 "$srcdir"/80-espresso-clock.preset \
+		"$pkgdir"/usr/lib/systemd/system-preset/80-espresso-clock.preset
+}

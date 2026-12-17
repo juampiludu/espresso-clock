@@ -1,0 +1,2 @@
+# Enable the espresso-clock base services by default.
+enable espresso-battery-guard.service
