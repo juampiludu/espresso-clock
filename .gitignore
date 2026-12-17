@@ -1,0 +1,29 @@
+# Private notes (roadmap, design decisions, hardware findings) and Claude Code context
+notes/
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+
+# Device backups and firmware dumps: personal data and device identifiers (EFS)
+backup/
+*.img
+*.img.xz
+*.zip
+*.tar
+*.win
+*.win[0-9]*
+*.sha256
+*.sha512
+
+# Logs and runtime data
+*.csv
+*.log
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# pmbootstrap work dir (if ever placed here)
+.pmbootstrap/
