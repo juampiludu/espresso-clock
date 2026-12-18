@@ -1,0 +1,17 @@
+[Unit]
+Description=espresso-clock test client (big clock and battery)
+# It takes over the display that the text console uses.
+Conflicts=getty@tty1.service
+After=systemd-user-sessions.service getty@tty1.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/espresso-clock-test
+# Give the console back when the test client stops.
+ExecStopPost=/usr/bin/systemctl --no-block start getty@tty1.service
+Restart=on-failure
+RestartSec=5
+Nice=5
+
+[Install]
+WantedBy=multi-user.target

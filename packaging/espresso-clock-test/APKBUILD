@@ -1,0 +1,28 @@
+# Maintainer: juampiludu <juanzakka@gmail.com>
+pkgname=espresso-clock-test
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="espresso-clock test client: big clock and battery drawn with DRM dumb buffers"
+url="https://github.com/juampiludu/espresso-clock"
+arch="armv7"
+license="MIT"
+depends="font-inter"
+makedepends="libdrm-dev pkgconf stb"
+options="!check"
+source="espresso-clock-test.c espresso-clock-test.service"
+builddir="$srcdir"
+
+build() {
+	${CC:-cc} $CFLAGS -O2 -Wall -Wextra -o espresso-clock-test espresso-clock-test.c \
+		$(pkg-config --cflags --libs libdrm) -lm $LDFLAGS
+}
+
+package() {
+	install -Dm755 espresso-clock-test "$pkgdir"/usr/bin/espresso-clock-test
+	install -Dm644 espresso-clock-test.service \
+		"$pkgdir"/usr/lib/systemd/system/espresso-clock-test.service
+}
+sha512sums="
+d38add8ea07b9ee506e62422c702876c8bc6d478bdb600fffafdc009632100d8b679509ce3a630fc2bf63e439e744baa4f744cb80df3a9b4b19987b89ffc8ca4  espresso-clock-test.c
+7574dc9c8268e8c69a718eeb4912a9746bb53545bd8b9a186a63c5185a5745d8df78d337fed9c5dd54df70c6c3619fbedabb104e4620972ecf1e79aa057dd038  espresso-clock-test.service
+"
