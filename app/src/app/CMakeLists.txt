@@ -17,6 +17,7 @@ qt_add_qml_module(espresso-clock
 
 target_link_libraries(espresso-clock PRIVATE
     Qt6::Quick
+    espresso_ui
     espresso_uiplugin
     espresso_systemplugin
 )

@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MIT
+#include "iconprovider.h"
 #include "signalwatcher.h"
 
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
+#include <QQuickWindow>
+#include <QTimer>
 #include <csignal>
 
 int main(int argc, char *argv[])
@@ -20,9 +23,32 @@ int main(int argc, char *argv[])
     QObject::connect(&stopSignals, &SignalWatcher::received, &app, &QCoreApplication::quit);
 
     QQmlApplicationEngine engine;
+    // The engine takes ownership of the provider.
+    engine.addImageProvider(QStringLiteral("icon"), new IconProvider);
+
+    // Development switches (also used to take screenshots on the PC):
+    //   ESPRESSO_PAGE=<n>      start on page n
+    //   ESPRESSO_NIGHT=1       start in night mode
+    engine.setInitialProperties({
+        {QStringLiteral("initialPage"), qEnvironmentVariableIntValue("ESPRESSO_PAGE")},
+        {QStringLiteral("startNight"), qEnvironmentVariableIntValue("ESPRESSO_NIGHT") != 0},
+    });
+
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,
                      [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
     engine.loadFromModule("EspressoClock", "Main");
+
+    //   ESPRESSO_SCREENSHOT=<file.png>  save one frame after 1.5 s and quit
+    //   (on the PC: QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software).
+    const QString screenshot = qEnvironmentVariable("ESPRESSO_SCREENSHOT");
+    if (!screenshot.isEmpty() && !engine.rootObjects().isEmpty()) {
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+        QTimer::singleShot(1500, &app, [window, screenshot] {
+            if (window)
+                window->grabWindow().save(screenshot);
+            QCoreApplication::quit();
+        });
+    }
 
     return app.exec();
 }

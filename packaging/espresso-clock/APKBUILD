@@ -8,9 +8,9 @@ pkgrel=0
 pkgdesc="Always-on clock for the Galaxy Tab 2 7.0 (Qt 6 Quick on the SGX540)"
 url="https://github.com/juampiludu/espresso-clock"
 arch="armv7"
-license="MIT"
-depends="font-inter mesa-sgx pvr-musl-compat qt6-qtdeclarative ti-sgx-um"
-makedepends="cmake qt6-qtbase-dev qt6-qtdeclarative-dev samurai"
+license="MIT AND OFL-1.1"
+depends="font-inter mesa-sgx pvr-musl-compat qt6-qtdeclarative qt6-qtsvg ti-sgx-um"
+makedepends="cmake qt6-qtbase-dev qt6-qtdeclarative-dev qt6-qtsvg-dev samurai"
 source="espresso-clock.service eglfs.json"
 
 build() {

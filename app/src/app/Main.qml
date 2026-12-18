@@ -11,6 +11,10 @@ import EspressoClock.Ui
 Window {
     id: root
 
+    // Set from C++ (main.cpp) for development and screenshots.
+    property int initialPage: 0
+    property bool startNight: false
+
     width: 1024
     height: 600
     visible: true
@@ -18,6 +22,12 @@ Window {
     visibility: Qt.platform.pluginName === "eglfs" ? Window.FullScreen : Window.Windowed
     color: Theme.background
     title: "espresso-clock"
+
+    Component.onCompleted: {
+        Theme.night = startNight
+        pager.positionViewAtIndex(initialPage, ListView.Beginning)
+        pager.currentIndex = initialPage
+    }
 
     // Single source of truth for the selected page: the pager's currentIndex.
     ListView {
@@ -34,9 +44,9 @@ Window {
 
         model: ObjectModel {
             ClockPage { width: pager.width; height: pager.height }
-            PlaceholderPage { width: pager.width; height: pager.height; title: "Clima" }
-            PlaceholderPage { width: pager.width; height: pager.height; title: "Calendario" }
-            PlaceholderPage { width: pager.width; height: pager.height; title: "Aplicaciones" }
+            PlaceholderPage { width: pager.width; height: pager.height; title: "Clima"; icon: "weather" }
+            PlaceholderPage { width: pager.width; height: pager.height; title: "Calendario"; icon: "calendar" }
+            PlaceholderPage { width: pager.width; height: pager.height; title: "Aplicaciones"; icon: "apps" }
         }
     }
 
@@ -55,6 +65,7 @@ Window {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 18
         labels: ["Reloj", "Clima", "Calendario", "Apps"]
+        icons: ["clock", "weather", "calendar", "apps"]
         currentIndex: pager.currentIndex
         onSelected: index => pager.currentIndex = index
     }

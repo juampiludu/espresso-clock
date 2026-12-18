@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //
 // Top status row: the time on the left (hidden on the clock page, which shows
-// it big) and the battery on the right.
+// it big) and WiFi plus battery on the right.
 import QtQuick
 import EspressoClock.System
 
@@ -19,47 +19,67 @@ Item {
         text: Clock.time
         color: Theme.text
         font.family: Theme.fontFamily
-        font.pixelSize: 15
+        font.pixelSize: Theme.textSm
         font.weight: Font.Medium
     }
 
     Row {
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        spacing: 6
-        visible: Battery.available
+        spacing: 14
 
-        // Battery outline with a fill proportional to the level.
-        Item {
-            width: 28
-            height: 14
+        // Real connection state comes with the NetworkManager backend (4.4).
+        Icon {
             anchors.verticalCenter: parent.verticalCenter
-            Rectangle {
-                width: 25
-                height: 14
-                radius: 4
-                color: "transparent"
-                border.color: Theme.text
-                border.width: 1.5
-                Rectangle {
-                    x: 2.5
-                    y: 2.5
-                    height: parent.height - 5
-                    width: (parent.width - 5) * Math.max(Battery.level, 0) / 100
-                    radius: 2
-                    color: Battery.level <= 20 ? Theme.danger
-                         : Battery.state === Battery.Charging ? Theme.accent : Theme.text
-                }
-            }
-            Rectangle { x: 26; y: 4; width: 2; height: 6; radius: 1; color: Theme.text }
+            name: "wifi"
+            size: 20
         }
 
-        Text {
-            text: Battery.level + " %"
-            color: Theme.text
-            font.family: Theme.fontFamily
-            font.pixelSize: 15
-            font.weight: Font.Medium
+        Row {
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 6
+            visible: Battery.available
+
+            Icon {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: Battery.state === Battery.Charging
+                name: "bolt"
+                size: 16
+                color: Theme.accent
+            }
+
+            // Battery outline with a fill proportional to the level.
+            Item {
+                width: 28
+                height: 14
+                anchors.verticalCenter: parent.verticalCenter
+                Rectangle {
+                    width: 25
+                    height: 14
+                    radius: 4
+                    color: "transparent"
+                    border.color: Theme.text
+                    border.width: 1.5
+                    Rectangle {
+                        x: 2.5
+                        y: 2.5
+                        height: parent.height - 5
+                        width: (parent.width - 5) * Math.max(Battery.level, 0) / 100
+                        radius: 2
+                        color: Battery.level <= 20 ? Theme.danger : Theme.text
+                    }
+                }
+                Rectangle { x: 26; y: 4; width: 2; height: 6; radius: 1; color: Theme.text }
+            }
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: Battery.level + " %"
+                color: Theme.text
+                font.family: Theme.fontFamily
+                font.pixelSize: Theme.textSm
+                font.weight: Font.Medium
+            }
         }
     }
 }
