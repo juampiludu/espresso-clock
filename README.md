@@ -40,6 +40,12 @@ packaging/   Alpine packages (APKBUILD) installed into the image:
                mesa-sgx              Mesa with the SGX Gallium shim (EGL/GBM/GLES)
                pvr-musl-compat       mmap ABI shim for the glibc blobs on musl
                espresso-clock-test   minimal DRM test client (clock + battery)
-app/         the clock application, Qt 6 Quick                     (planned)
+               espresso-clock        the app
+app/         the clock application, Qt 6 Quick (QML UI + C++ backends):
+               src/system  EspressoClock.System  C++ backends (time, battery)
+               src/ui      EspressoClock.Ui      design tokens and components
+               src/app     EspressoClock         window, pages, entry point
+               tests/      unit tests (Qt Test)
+               dev/        run-host.sh and a fake sysfs to run it on a PC
 server/      data and photo preprocessing on the home server       (planned)
 ```

@@ -1,0 +1,25 @@
+[Unit]
+Description=espresso-clock
+# Takes over the display from the console and the test clients.
+Conflicts=getty@tty1.service espresso-clock-test.service espresso-clock-spike.service
+Requires=pvr-sgx-init.service
+After=pvr-sgx-init.service systemd-user-sessions.service
+
+[Service]
+Type=simple
+# GPU stack: our Mesa (EGL/GBM/GLES on the SGX540) and the mmap ABI shim.
+Environment=LD_LIBRARY_PATH=/usr/lib/mesa-sgx/lib
+Environment=LD_PRELOAD=/usr/lib/libpvr-musl-compat.so
+# Full screen, no compositor: EGL + GBM + KMS on /dev/dri/card0.
+Environment=QT_QPA_PLATFORM=eglfs
+Environment=QT_QPA_EGLFS_INTEGRATION=eglfs_kms
+Environment=QT_QPA_EGLFS_KMS_CONFIG=/etc/espresso-clock/eglfs.json
+Environment=QT_QPA_EGLFS_HIDECURSOR=1
+EnvironmentFile=-/etc/espresso-clock/env
+ExecStart=/usr/bin/espresso-clock
+Restart=on-failure
+RestartSec=3
+ExecStopPost=/usr/bin/systemctl --no-block start getty@tty1.service
+
+[Install]
+WantedBy=multi-user.target
