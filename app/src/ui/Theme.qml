@@ -40,6 +40,9 @@ QtObject {
     readonly property int textMd: 17
     readonly property int textLg: 20
     readonly property int textXl: 28
+    // The big clock: thick and large, readable across the room.
+    readonly property int clockSize: 210
+    readonly property int clockWeight: Font.Medium
 
     // Shape and spacing
     readonly property int radiusCard: 24
@@ -48,5 +51,6 @@ QtObject {
 
     // Motion: one duration and one curve for every transition, as in One UI.
     readonly property int animMs: 350
+    readonly property int fadeMs: 280
     readonly property int easing: Easing.OutCubic
 }

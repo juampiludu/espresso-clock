@@ -2,6 +2,7 @@
 #include "clock.h"
 
 #include <QLocale>
+#include <QtGlobal>
 
 namespace {
 // Fire slightly after the boundary, so currentDateTime() is past it.
@@ -10,6 +11,13 @@ constexpr int kTickSlackMs = 20;
 
 Clock::Clock(QObject *parent) : QObject(parent)
 {
+    // Development: ESPRESSO_FIXED_TIME=2026-12-18T23:59 freezes the clock
+    // (screenshots, layout checks with the widest times).
+    const QDateTime fixed = QDateTime::fromString(qEnvironmentVariable("ESPRESSO_FIXED_TIME"), Qt::ISODate);
+    if (fixed.isValid()) {
+        m_now = fixed;
+        return;
+    }
     m_timer.setSingleShot(true);
     m_timer.setTimerType(Qt::PreciseTimer);
     connect(&m_timer, &QTimer::timeout, this, &Clock::tick);

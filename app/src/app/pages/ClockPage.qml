@@ -4,6 +4,10 @@
 // clock and the date, and the weather strip at the bottom. In night mode the
 // photo goes away and everything dims. Long-press toggles night mode until
 // the quick panel (Stage 4.7) has a proper switch.
+//
+// The photo, the scrim and the fallback glow fade in and out (Theme.fadeMs)
+// instead of popping. Each layer is made invisible once its opacity reaches 0,
+// so a hidden photo costs no GPU work at all.
 import QtQuick
 import EspressoClock.Ui
 import EspressoClock.System
@@ -13,11 +17,14 @@ Item {
 
     readonly property bool showPhoto: Wallpaper.available && !Theme.night
 
-    // The photo. Decoded once, off the GUI thread, at the screen size.
+    // The photo. Decoded once, off the GUI thread, at the screen size. It
+    // stays loaded in night mode, so fading it back in is instant.
     Image {
         anchors.fill: parent
-        visible: page.showPhoto
-        source: page.showPhoto ? Wallpaper.source : ""
+        opacity: page.showPhoto ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: Theme.fadeMs; easing.type: Theme.easing } }
+        source: Wallpaper.available ? Wallpaper.source : ""
         sourceSize: Qt.size(1024, 600)
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
@@ -26,7 +33,9 @@ Item {
     // No photo yet: a faint glow of the accent color, fading into the background.
     Rectangle {
         anchors.fill: parent
-        visible: !page.showPhoto && !Theme.night
+        opacity: !Wallpaper.available && !Theme.night ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: Theme.fadeMs; easing.type: Theme.easing } }
         gradient: Gradient {
             GradientStop { position: 0.0; color: Qt.tint(Theme.background, Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.10)) }
             GradientStop { position: 1.0; color: Theme.background }
@@ -37,7 +46,9 @@ Item {
     // white text stays legible on any photo. Stage 4.6 tunes it per photo.
     Rectangle {
         anchors.fill: parent
-        visible: page.showPhoto
+        opacity: page.showPhoto ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: Theme.fadeMs; easing.type: Theme.easing } }
         gradient: Gradient {
             GradientStop { position: 0.00; color: Qt.rgba(0.02, 0.03, 0.05, 0.45) }
             GradientStop { position: 0.35; color: Qt.rgba(0.02, 0.03, 0.05, 0.10) }
@@ -48,7 +59,7 @@ Item {
 
     Column {
         anchors.centerIn: parent
-        anchors.verticalCenterOffset: Weather.available ? -55 : -20
+        anchors.verticalCenterOffset: Weather.available ? -68 : -20
         spacing: 2
 
         Text {
@@ -56,9 +67,9 @@ Item {
             text: Clock.time
             color: Theme.text
             font.family: Theme.displayFamily
-            font.pixelSize: 184
-            font.weight: Font.Light
-            font.letterSpacing: -6
+            font.pixelSize: Theme.clockSize
+            font.weight: Theme.clockWeight
+            font.letterSpacing: -4
         }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
