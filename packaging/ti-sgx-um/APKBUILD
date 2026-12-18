@@ -1,0 +1,77 @@
+# Maintainer: juampiludu <juanzakka@gmail.com>
+#
+# TI's PowerVR SGX userspace (DDK 1.17.4948957) for OMAP4 (ti443x: SGX540),
+# Mesa flavour. The binaries are downloaded from TI at build time and installed
+# unmodified, as their license requires. They are built for glibc. They run on
+# musl through gcompat: pvrsrvctl via gcompat's ld-linux shim, and the
+# libraries because mesa-sgx links libgcompat.
+pkgname=ti-sgx-um
+pkgver=1.17.4948957
+pkgrel=1
+# Branch 1.17.4948957/mesa/glibc-2.35, commit "all: rebuild with major fixes
+# applied" (2024-10-17). Later TI commits ("unify sgx and rogue dri layers")
+# switched libpvr_dri_support to the V2 callback interface, which only TI's
+# newer Mesa speaks. mesa-sgx expects PVRDRIRegisterVersionedCallbacksV0.
+_commit=84a396a4fb379f10931421e489ac8a199d6a9f2c
+_short=84a396a
+pkgdesc="TI PowerVR SGX540 userspace (OMAP4, DDK $pkgver)"
+url="https://git.ti.com/cgit/graphics/omap5-sgx-ddk-um-linux/"
+# Fetched from the BeagleBoard mirror, because git.ti.com often answers 503.
+arch="armv7"
+license="custom:TI-TFL"
+depends="gcompat libdrm"
+# The binaries need glibc sonames (libc.so.6), which gcompat provides at
+# runtime; abuild must not try to resolve them.
+options="!check !strip !tracedeps"
+_libs="libsrv_um libsrv_init libdbm libusc libglslcompiler
+	libpvr2d libPVRScopeServices libGLESv1_PVR_MESA libGLESv2_PVR_MESA libpvr_dri_support"
+_base="https://raw.githubusercontent.com/rcn-ee/ti-omap5-sgx-ddk-um-linux/$_commit"
+_tgt="targetfs/ti443x_linux/lws-generic/release/usr"
+# Spelled out (no loop) so that pmbootstrap's APKBUILD parser can read it.
+source="ti-sgx-um-$pkgver-$_short-LICENSE::$_base/LICENSE
+	ti-sgx-um-$pkgver-$_short-pvrsrvctl::$_base/$_tgt/bin/pvrsrvctl
+	ti-sgx-um-$pkgver-$_short-libsrv_um.so::$_base/$_tgt/lib/libsrv_um.so.$pkgver
+	ti-sgx-um-$pkgver-$_short-libsrv_init.so::$_base/$_tgt/lib/libsrv_init.so.$pkgver
+	ti-sgx-um-$pkgver-$_short-libdbm.so::$_base/$_tgt/lib/libdbm.so.$pkgver
+	ti-sgx-um-$pkgver-$_short-libusc.so::$_base/$_tgt/lib/libusc.so.$pkgver
+	ti-sgx-um-$pkgver-$_short-libglslcompiler.so::$_base/$_tgt/lib/libglslcompiler.so.$pkgver
+	ti-sgx-um-$pkgver-$_short-libpvr2d.so::$_base/$_tgt/lib/libpvr2d.so.$pkgver
+	ti-sgx-um-$pkgver-$_short-libPVRScopeServices.so::$_base/$_tgt/lib/libPVRScopeServices.so.$pkgver
+	ti-sgx-um-$pkgver-$_short-libGLESv1_PVR_MESA.so::$_base/$_tgt/lib/libGLESv1_PVR_MESA.so.$pkgver
+	ti-sgx-um-$pkgver-$_short-libGLESv2_PVR_MESA.so::$_base/$_tgt/lib/libGLESv2_PVR_MESA.so.$pkgver
+	ti-sgx-um-$pkgver-$_short-libpvr_dri_support.so::$_base/$_tgt/lib/libpvr_dri_support.so.$pkgver
+	pvr-sgx-init.service
+	pvr-sgx.conf
+	80-pvr-sgx.preset
+	"
+builddir="$srcdir"
+
+package() {
+	for _l in $_libs; do
+		install -Dm755 "$srcdir/ti-sgx-um-$pkgver-$_short-$_l.so" "$pkgdir/usr/lib/$_l.so.$pkgver"
+		ln -s "$_l.so.$pkgver" "$pkgdir/usr/lib/$_l.so.1"
+		ln -s "$_l.so.1" "$pkgdir/usr/lib/$_l.so"
+	done
+	install -Dm755 "$srcdir/ti-sgx-um-$pkgver-$_short-pvrsrvctl" "$pkgdir/usr/bin/pvrsrvctl"
+	install -Dm644 "$srcdir/ti-sgx-um-$pkgver-$_short-LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+	install -Dm644 "$srcdir/pvr-sgx-init.service" "$pkgdir/usr/lib/systemd/system/pvr-sgx-init.service"
+	install -Dm644 "$srcdir/pvr-sgx.conf" "$pkgdir/usr/lib/modules-load.d/pvr-sgx.conf"
+	install -Dm644 "$srcdir/80-pvr-sgx.preset" "$pkgdir/usr/lib/systemd/system-preset/80-pvr-sgx.preset"
+}
+sha512sums="
+d00349bb34587829e7459ee7874ba668e77854dc03eab523d04ec425c020ac0124153805debf757970a32aa5b92beec13d06923f027da472fc58ac5b801e8899  ti-sgx-um-1.17.4948957-84a396a-LICENSE
+68d3f1ba667a0626a6484011ad9e33779dca9206ffe806001a4877cad47156091f815703b69fbab9f1fb353776a526036567761fed576141d52020fce8d48ef3  ti-sgx-um-1.17.4948957-84a396a-pvrsrvctl
+562ebb9a4e0bdadabdcfc2c7e484daef5a7a59824cb1f886d2120c724e79a3bdaab5c4be2d50dd1b41c755e56aa4a4358328a46a0b668e3def65bc08b947ebf9  ti-sgx-um-1.17.4948957-84a396a-libsrv_um.so
+30f90bc726a0f802aa58547e2b5a17a613ccea42946b3e5d42cbdf7db5e648fce23532ff7fb7b3afeb428c6b229952cfda0b0cae1d037a04514389d0e96fdb44  ti-sgx-um-1.17.4948957-84a396a-libsrv_init.so
+8ec8a0546baad90aa8b83ad299ef620b586c370066e59b8e8789e309a676a40de4fd95b393d9f75ed0302b83b0e0efd30963a6890f0101d580aa386cd376ba8a  ti-sgx-um-1.17.4948957-84a396a-libdbm.so
+5ca72fde2993cd374febb972cc95ea4038515c78151597bddae1f424b6fe8742d5ec8db3ce7b25df8c8899c61015fd015e1c5d93c2213b606dfa027b002906de  ti-sgx-um-1.17.4948957-84a396a-libusc.so
+b610bab822ce8b67c3342c0f99bbc3748ac5afb24673cc926ba9f621c181e4224edb0cbcf29b522020c73ecb4278911b4caa58c5f560e215f5374243437f2fe6  ti-sgx-um-1.17.4948957-84a396a-libglslcompiler.so
+d320730409cbbdf24285742d5024dc985408f78350041671166a319a35d98fd25e49b9ffcce1b477ddb721e675d2bff59cb3df97f57f5fed921d74fe6c03de55  ti-sgx-um-1.17.4948957-84a396a-libpvr2d.so
+be94c5742d2f989b1c83e4640bde1ace47c2565423d846f2b2e0c4911e1402de46cb310aadbf90b35bc14f02641deb6b66842b72348c6099f1bbac2cae0bc834  ti-sgx-um-1.17.4948957-84a396a-libPVRScopeServices.so
+86f16e23be72db60222fe5bbd69818b6276fd61e5245a56a964117b814385fedb9f398f237e5cac3538e40706bf15d383407225d4a4b0c48839a4dc3c0bd9b0a  ti-sgx-um-1.17.4948957-84a396a-libGLESv1_PVR_MESA.so
+4a079b5126c686553c72cc0512f1ed148db5f3a271ca728b2471fcd747ac2e835ad6537b94a5865f91f4f5a0f5335fe8c77a6a2a75bd6ba072d733ccf355b94c  ti-sgx-um-1.17.4948957-84a396a-libGLESv2_PVR_MESA.so
+6e545df371d14d83caae498516106abd95d92fb895b981e6a0a4d34ae8895e720ab43e084a27de1b7b5b201df4f56eeeabab932d5759b349f7375d4b5c66ea9a  ti-sgx-um-1.17.4948957-84a396a-libpvr_dri_support.so
+be02ff4518a19ec1260bf324223786b2abf146d973ba8f590f11341623a145835789a072651bf13c9b41a34a21a87b0c5f2788ead35155df7035545983a9a0c5  pvr-sgx-init.service
+f260de9d2c91c035c4cfef19b246c11ee2d0680c82fa39e9522a1edecab62c9fb9b5d36e3c0846d916b566be97a6e879d6fc018e5d9c1bfc4137dbbe030fb323  pvr-sgx.conf
+3e0cfa55a5c1cd760997f2f52a4ab95621ae3cd14d7da21e9f4935a7e60be267df78bebd82ee1582ff72ef29b8493b9005076c8125c0e2fba1bf05bb78421750  80-pvr-sgx.preset
+"

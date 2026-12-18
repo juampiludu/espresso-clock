@@ -1,0 +1,14 @@
+[Unit]
+Description=Initialize the PowerVR SGX540 GPU
+After=systemd-modules-load.service systemd-udev-trigger.service
+Before=espresso-clock-test.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# The kernel module creates /proc/pvr once it has probed the GPU.
+ExecStartPre=/bin/sh -c 'for i in $(seq 50); do [ -e /proc/pvr/version ] && exit 0; sleep 0.2; done; echo "pvrsrvkm not loaded" >&2; exit 1'
+ExecStart=/usr/bin/pvrsrvctl --start --no-module
+
+[Install]
+WantedBy=multi-user.target
