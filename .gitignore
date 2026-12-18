@@ -27,3 +27,8 @@ __pycache__/
 
 # pmbootstrap work dir (if ever placed here)
 .pmbootstrap/
+
+# Host builds and editor state (machine-specific paths)
+build/
+.qmlls.ini
+.vscode/
