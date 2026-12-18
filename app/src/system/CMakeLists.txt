@@ -8,6 +8,8 @@ qt_add_qml_module(espresso_system
     SOURCES
         clock.h clock.cpp
         battery.h battery.cpp
+        weather.h weather.cpp
+        wallpaper.h wallpaper.cpp
 )
 
 target_include_directories(espresso_system PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

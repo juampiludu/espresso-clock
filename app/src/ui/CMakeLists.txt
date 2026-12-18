@@ -5,8 +5,8 @@ qt_add_library(espresso_ui STATIC)
 set_source_files_properties(Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 set(ICONS
-    apps bolt calendar clock cloud image info keyboard moon pin power rain
-    restart settings sun terminal weather wifi wifi-off
+    apps bolt calendar clock cloud fog image info keyboard moon pin power rain
+    restart settings snow storm sun terminal weather wifi wifi-off
 )
 list(TRANSFORM ICONS PREPEND "icons/")
 list(TRANSFORM ICONS APPEND ".svg")
@@ -24,6 +24,7 @@ qt_add_qml_module(espresso_ui
         Card.qml
         TabBar.qml
         StatusBar.qml
+        WeatherStrip.qml
     RESOURCES
         ${ICONS}
         fonts/Outfit-Variable.ttf

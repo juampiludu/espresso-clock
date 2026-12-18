@@ -2,6 +2,7 @@
 // Unit tests for the pure logic of EspressoClock.System.
 #include "battery.h"
 #include "clock.h"
+#include "weather.h"
 
 #include <QDir>
 #include <QFile>
@@ -104,6 +105,66 @@ private slots:
         writeAttribute(root.path(), "class/power_supply/ac/type", "Mains");
         QVERIFY(!Battery::read(root.path()).valid);
         QVERIFY(!Battery::read(root.path() + "/does-not-exist").valid);
+    }
+    // A real Open-Meteo response, saved in app/dev (2026-12-18, Córdoba).
+    void parseOpenMeteo()
+    {
+        QFile file(QFINDTESTDATA("../dev/open-meteo-sample.json"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const Weather::Snapshot s = Weather::parse(file.readAll());
+        QVERIFY(s.valid);
+        QCOMPARE(s.time, QDateTime(QDate(2026, 12, 18), QTime(19, 45)));
+        QCOMPARE(s.temperature, 24.5);
+        QCOMPARE(s.feelsLike, 27.2);
+        QCOMPARE(s.code, 2);
+        QVERIFY(s.isDay);
+        QCOMPARE(s.days.size(), 6);
+        QCOMPARE(s.days.first().date, QDate(2026, 12, 18));
+        QCOMPARE(s.days.first().code, 80);
+        QCOMPARE(s.days.first().high, 25.9);
+        QCOMPARE(s.days.first().low, 19.7);
+    }
+
+    void parseRejectsGarbage()
+    {
+        QVERIFY(!Weather::parse("").valid);
+        QVERIFY(!Weather::parse("not json").valid);
+        QVERIFY(!Weather::parse(R"({"current": {"temperature_2m": 20}})").valid);
+    }
+
+    void describe_data()
+    {
+        QTest::addColumn<int>("code");
+        QTest::addColumn<bool>("isDay");
+        QTest::addColumn<QString>("label");
+        QTest::addColumn<QString>("icon");
+        QTest::newRow("clear day") << 0 << true << "Despejado" << "sun";
+        QTest::newRow("clear night") << 0 << false << "Despejado" << "moon";
+        QTest::newRow("partly") << 2 << true << "Parcialmente nublado" << "weather";
+        QTest::newRow("drizzle") << 51 << true << "Llovizna" << "rain";
+        QTest::newRow("showers") << 80 << true << "Chaparrones" << "rain";
+        QTest::newRow("storm") << 95 << true << "Tormenta" << "storm";
+        QTest::newRow("hail") << 99 << true << "Tormenta con granizo" << "storm";
+        QTest::newRow("unknown") << 1234 << true << "Sin datos" << "cloud";
+    }
+    void describe()
+    {
+        QFETCH(int, code);
+        QFETCH(bool, isDay);
+        QFETCH(QString, label);
+        QFETCH(QString, icon);
+        const Weather::Condition c = Weather::describe(code, isDay);
+        QCOMPARE(c.label, label);
+        QCOMPARE(c.icon, icon);
+    }
+
+    void dayLabel()
+    {
+        const QDate today(2026, 12, 18); // a Friday
+        QCOMPARE(Weather::dayLabel(today, today), QStringLiteral("Hoy"));
+        QCOMPARE(Weather::dayLabel(today.addDays(1), today), QStringLiteral("Sáb"));
+        QCOMPARE(Weather::dayLabel(today.addDays(3), today), QStringLiteral("Lun"));
+        QCOMPARE(Weather::dayLabel(today.addDays(5), today), QStringLiteral("Mié"));
     }
 };
 
