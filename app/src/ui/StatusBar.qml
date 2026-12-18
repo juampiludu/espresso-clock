@@ -28,11 +28,13 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         spacing: 14
 
-        // Real connection state comes with the NetworkManager backend (4.4).
+        // From NetworkManager; dimmed when the signal is weak (1 bar).
         Icon {
             anchors.verticalCenter: parent.verticalCenter
-            name: "wifi"
+            visible: Network.available
+            name: Network.connected ? "wifi" : "wifi-off"
             size: 20
+            opacity: Network.connected && Network.bars <= 1 ? 0.55 : 1
         }
 
         Row {

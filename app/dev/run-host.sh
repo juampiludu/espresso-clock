@@ -13,4 +13,10 @@ cmake -S "$repo/app" -B "$build" -G Ninja \
 	-DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
 	-DQT_QML_GENERATE_QMLLS_INI=ON
 cmake --build "$build"
-ESPRESSO_SYSFS_ROOT="$here/sysfs" exec "$build/src/app/espresso-clock"
+# Work on a copy of the fake sysfs: the app writes to it (brightness).
+rm -rf "$repo/build/dev-sysfs"
+cp -r "$here/sysfs" "$repo/build/dev-sysfs"
+ESPRESSO_SYSFS_ROOT="$repo/build/dev-sysfs" \
+ESPRESSO_WEATHER_FILE="${ESPRESSO_WEATHER_FILE:-$here/open-meteo-sample.json}" \
+ESPRESSO_DRY_POWER=1 \
+	exec "$build/src/app/espresso-clock"

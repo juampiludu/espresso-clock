@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Unit tests for the pure logic of EspressoClock.System.
+#include "backlight.h"
 #include "battery.h"
 #include "clock.h"
+#include "network.h"
+#include "orientation.h"
+#include "systeminfo.h"
 #include "weather.h"
 
 #include <QDir>
@@ -165,6 +169,80 @@ private slots:
         QCOMPARE(Weather::dayLabel(today.addDays(1), today), QStringLiteral("Sáb"));
         QCOMPARE(Weather::dayLabel(today.addDays(3), today), QStringLiteral("Lun"));
         QCOMPARE(Weather::dayLabel(today.addDays(5), today), QStringLiteral("Mié"));
+    }
+    void backlightKeepsTheLightOn()
+    {
+        QCOMPARE(Backlight::clampLevel(0, 7), 1);   // never off from the UI
+        QCOMPARE(Backlight::clampLevel(-3, 7), 1);
+        QCOMPARE(Backlight::clampLevel(4, 7), 4);
+        QCOMPARE(Backlight::clampLevel(99, 7), 7);
+        QCOMPARE(Backlight::clampLevel(3, 0), 1);   // no device: harmless
+    }
+
+    void orientationAxis()
+    {
+        const Orientation::Axis xm = Orientation::parseAxis(QStringLiteral("x-"));
+        QCOMPARE(xm.index, 0);
+        QCOMPARE(xm.upSign, -1);
+        const Orientation::Axis yp = Orientation::parseAxis(QStringLiteral(" Y+ "));
+        QCOMPARE(yp.index, 1);
+        QCOMPARE(yp.upSign, 1);
+        const Orientation::Axis bad = Orientation::parseAxis(QStringLiteral("w?"));
+        QCOMPARE(bad.index, 0); // falls back to the default
+    }
+
+    void orientationClassify_data()
+    {
+        QTest::addColumn<double>("x");
+        QTest::addColumn<double>("y");
+        QTest::addColumn<double>("z");
+        QTest::addColumn<int>("expected");
+        // Axis "x-": standing normally, gravity points along -x.
+        QTest::newRow("standing normally") << -9.6 << 0.4 << -1.0 << int(Orientation::Normal);
+        QTest::newRow("upside down") << 9.5 << -0.3 << -1.2 << int(Orientation::UpsideDown);
+        QTest::newRow("flat on a table") << 0.1 << 0.1 << -9.6 << int(Orientation::Indeterminate);
+        QTest::newRow("portrait") << 0.5 << 9.7 << 0.4 << int(Orientation::Indeterminate);
+        QTest::newRow("tilted 45 degrees") << -5.0 << 0.2 << -6.9 << int(Orientation::Indeterminate);
+        QTest::newRow("leaning back but standing") << -8.0 << 0.5 << -5.5 << int(Orientation::Normal);
+    }
+    void orientationClassify()
+    {
+        QFETCH(double, x);
+        QFETCH(double, y);
+        QFETCH(double, z);
+        QFETCH(int, expected);
+        const Orientation::Axis axis = Orientation::parseAxis(QStringLiteral("x-"));
+        QCOMPARE(int(Orientation::classify(x, y, z, axis)), expected);
+    }
+
+    void networkBars()
+    {
+        QCOMPARE(Network::barsFor(0), 0);
+        QCOMPARE(Network::barsFor(1), 1);
+        QCOMPARE(Network::barsFor(33), 1);
+        QCOMPARE(Network::barsFor(34), 2);
+        QCOMPARE(Network::barsFor(67), 3);
+        QCOMPARE(Network::barsFor(100), 3);
+        QVERIFY(!Network::isConnectedState(20)); // NM_STATE_DISCONNECTED
+        QVERIFY(!Network::isConnectedState(40)); // NM_STATE_CONNECTING
+        QVERIFY(Network::isConnectedState(70));  // NM_STATE_CONNECTED_GLOBAL
+    }
+
+    void meminfo()
+    {
+        const SystemInfo::Memory m = SystemInfo::parseMeminfo(
+            "MemTotal:        1010684 kB\nMemFree:          586000 kB\nMemAvailable:     804864 kB\n");
+        QCOMPARE(m.totalKb, 1010684);
+        QCOMPARE(m.availableKb, 804864);
+        QCOMPARE(SystemInfo::parseMeminfo("garbage").totalKb, 0);
+    }
+
+    void uptime()
+    {
+        QCOMPARE(SystemInfo::formatUptime(59), QStringLiteral("0 min"));
+        QCOMPARE(SystemInfo::formatUptime(12 * 60), QStringLiteral("12 min"));
+        QCOMPARE(SystemInfo::formatUptime(5 * 3600 + 7 * 60), QStringLiteral("5 h 7 min"));
+        QCOMPARE(SystemInfo::formatUptime(3 * 86400 + 4 * 3600 + 59), QStringLiteral("3 d 4 h"));
     }
 };
 

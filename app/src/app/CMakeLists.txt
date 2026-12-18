@@ -13,6 +13,7 @@ qt_add_qml_module(espresso-clock
         Main.qml
         pages/ClockPage.qml
         pages/PlaceholderPage.qml
+        pages/SystemPage.qml
 )
 
 target_link_libraries(espresso-clock PRIVATE

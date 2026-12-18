@@ -25,6 +25,7 @@ qt_add_qml_module(espresso_ui
         TabBar.qml
         StatusBar.qml
         WeatherStrip.qml
+        LevelSlider.qml
     RESOURCES
         ${ICONS}
         fonts/Outfit-Variable.ttf
