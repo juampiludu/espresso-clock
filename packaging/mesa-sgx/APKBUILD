@@ -1,0 +1,92 @@
+# Maintainer: juampiludu <juanzakka@gmail.com>
+#
+# Mesa 22.3.7 with TI's "shim SGX Gallium driver" (mirrored at
+# github.com/mobiaqua/mesa-sgx, branch mesa-22.3-sgx). It gives the SGX540
+# standard EGL, GBM and GLES through TI's libpvr_dri_support (ti-sgx-um).
+#
+# It is installed under /usr/lib/mesa-sgx so that it never clashes with the
+# system Mesa. Apps opt in with LD_LIBRARY_PATH=/usr/lib/mesa-sgx/lib.
+# The DRI driver is named after the display driver (omapdrm_dri.so), because
+# GBM and EGL pick the driver from the KMS device they open (/dev/dri/card0).
+pkgname=mesa-sgx
+pkgver=22.3.7
+pkgrel=0
+_commit=a698020be6888af99daeac6470018a5d85313912
+pkgdesc="Mesa with the PowerVR SGX Gallium shim (EGL, GBM, GLES) for OMAP4"
+url="https://github.com/mobiaqua/mesa-sgx"
+arch="armv7"
+license="MIT"
+depends="gcompat ti-sgx-um"
+makedepends="
+	bison
+	expat-dev
+	flex
+	gcompat
+	libdrm-dev
+	meson
+	py3-mako
+	python3
+	wayland-dev
+	wayland-protocols
+	zlib-dev
+	"
+options="!check"
+source="mesa-sgx-$_commit.tar.gz::https://github.com/mobiaqua/mesa-sgx/archive/$_commit.tar.gz
+	0001-meson-check-mako-without-distutils.patch
+	"
+builddir="$srcdir/mesa-sgx-$_commit"
+_prefix=/usr/lib/mesa-sgx
+
+build() {
+	# TI's libraries are glibc builds and need gcompat's symbols. Linking it
+	# into every Mesa library makes it part of the global scope before the
+	# SGX shim dlopen()s libpvr_dri_support.so.
+	export LDFLAGS="$LDFLAGS -Wl,--push-state,--no-as-needed -l:libgcompat.so.0 -Wl,--pop-state"
+	# Our libraries live outside the default search path. The rpath makes them
+	# find each other (libEGL -> our libgbm and libglapi, not the system ones),
+	# and lets abuild resolve their sonames when it packages them.
+	export LDFLAGS="$LDFLAGS -Wl,-rpath,$_prefix/lib"
+
+	meson setup output \
+		--prefix=$_prefix \
+		--libdir=lib \
+		--buildtype=release \
+		-Db_ndebug=true \
+		-Dplatforms=wayland \
+		-Dgallium-drivers=sgx \
+		-Dgallium-sgx-alias=omapdrm \
+		-Dvulkan-drivers= \
+		-Dglx=disabled \
+		-Degl=enabled \
+		-Dgbm=enabled \
+		-Dgles1=enabled \
+		-Dgles2=enabled \
+		-Dshared-glapi=enabled \
+		-Dglvnd=false \
+		-Dllvm=disabled \
+		-Dlibunwind=disabled \
+		-Dvalgrind=disabled \
+		-Dlmsensors=disabled \
+		-Dselinux=false \
+		-Dzstd=disabled \
+		-Dshader-cache=disabled \
+		-Dosmesa=false \
+		-Dgallium-vdpau=disabled \
+		-Dgallium-va=disabled \
+		-Dgallium-xa=disabled \
+		-Dgallium-omx=disabled \
+		-Dgallium-nine=false \
+		-Dgallium-opencl=disabled \
+		-Dgallium-rusticl=false \
+		-Dbuild-tests=false \
+		-Dtools=
+	meson compile -C output
+}
+
+package() {
+	DESTDIR="$pkgdir" meson install --no-rebuild -C output
+}
+sha512sums="
+45cf37c4a52516f220c0539bfd4d096be1e8a2ea77f2308712365d5620e4aef45695e40790b19948dc3271ca2c922e564e155d85344b87bf2321385b645d15c7  mesa-sgx-a698020be6888af99daeac6470018a5d85313912.tar.gz
+56badbb251975a2c737fd6874042b3cec9391fa5d939e80690515370a4455563c4222202b162276d19791f83d9b234b59ad8cfbf06a9a0913f934cf120004ea6  0001-meson-check-mako-without-distutils.patch
+"
