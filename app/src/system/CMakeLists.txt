@@ -1,0 +1,14 @@
+# EspressoClock.System: C++ objects that talk to the OS (time, battery, ...)
+# and are exposed to QML as singletons.
+qt_add_library(espresso_system STATIC)
+
+qt_add_qml_module(espresso_system
+    URI EspressoClock.System
+    VERSION 1.0
+    SOURCES
+        clock.h clock.cpp
+        battery.h battery.cpp
+)
+
+target_include_directories(espresso_system PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(espresso_system PUBLIC Qt6::Core Qt6::Qml)
