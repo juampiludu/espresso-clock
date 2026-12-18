@@ -1,0 +1,29 @@
+From: juampiludu <juanzakka@gmail.com>
+Subject: [PATCH] drm: pvrsgx: omap: map only 64 KiB of SGX registers
+
+The OMAP4 device tree gives the GPU the whole 32 MiB L3 target module
+window. SysLocateDevices() maps all of it a second time and the 32 MiB
+vmalloc allocation fails on this 1 GiB device:
+
+  vmalloc_node_range for size 33558528 failed
+  PVR_K:(Error): SysLocateDevices: Failed to map SGX registers
+
+The SGX register bank and the OCP wrapper fit in the first 64 KiB.
+---
+--- a/drivers/gpu/drm/pvrsgx/1.17.4948957/eurasia_km/services4/system/omap/sysconfig.c
++++ b/drivers/gpu/drm/pvrsgx/1.17.4948957/eurasia_km/services4/system/omap/sysconfig.c
+@@ -198,6 +198,14 @@
+ 	PVR_TRACE(("SGX register base: 0x%lx", (unsigned long)gsSGXDeviceMap.sRegsCpuPBase.uiAddr));
+ 
+ 	gsSGXDeviceMap.ui32RegsSize = (unsigned int)(dev_res->end - dev_res->start);
++	/*
++	 * On OMAP4 the device tree describes the whole 32 MiB L3 target module
++	 * window. The SGX registers and the OCP wrapper fit in the first 64 KiB,
++	 * and pvr-drv.c has already mapped the full window, so a second 32 MiB
++	 * ioremap here fails for lack of vmalloc space.
++	 */
++	if (gsSGXDeviceMap.ui32RegsSize > 0x10000)
++		gsSGXDeviceMap.ui32RegsSize = 0x10000;
+ 	PVR_TRACE(("SGX register size: %d",gsSGXDeviceMap.ui32RegsSize));
+ 
+ 	gsSGXDeviceMap.ui32IRQ = dev_irq;
