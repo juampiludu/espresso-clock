@@ -20,10 +20,11 @@ Item {
     // The photo. Decoded once, off the GUI thread, at the screen size. It
     // stays loaded in night mode, so fading it back in is instant.
     Image {
+        id: photo
         anchors.fill: parent
         opacity: page.showPhoto ? 1 : 0
         visible: opacity > 0
-        Behavior on opacity { NumberAnimation { duration: Theme.fadeMs; easing.type: Theme.easing } }
+        Behavior on opacity { NumberAnimation { duration: Theme.fadeMs; easing.type: Theme.fadeEasing } }
         source: Wallpaper.available ? Wallpaper.source : ""
         sourceSize: Qt.size(1024, 600)
         fillMode: Image.PreserveAspectCrop
@@ -35,7 +36,7 @@ Item {
         anchors.fill: parent
         opacity: !Wallpaper.available && !Theme.night ? 1 : 0
         visible: opacity > 0
-        Behavior on opacity { NumberAnimation { duration: Theme.fadeMs; easing.type: Theme.easing } }
+        Behavior on opacity { NumberAnimation { duration: Theme.fadeMs; easing.type: Theme.fadeEasing } }
         gradient: Gradient {
             GradientStop { position: 0.0; color: Qt.tint(Theme.background, Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.10)) }
             GradientStop { position: 1.0; color: Theme.background }
@@ -48,7 +49,7 @@ Item {
         anchors.fill: parent
         opacity: page.showPhoto ? 1 : 0
         visible: opacity > 0
-        Behavior on opacity { NumberAnimation { duration: Theme.fadeMs; easing.type: Theme.easing } }
+        Behavior on opacity { NumberAnimation { duration: Theme.fadeMs; easing.type: Theme.fadeEasing } }
         gradient: Gradient {
             GradientStop { position: 0.00; color: Qt.rgba(0.02, 0.03, 0.05, 0.45) }
             GradientStop { position: 0.35; color: Qt.rgba(0.02, 0.03, 0.05, 0.10) }
@@ -74,7 +75,7 @@ Item {
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
             text: Clock.date
-            color: Theme.night ? Theme.textDim : Theme.text
+            color: Theme.mix(Theme.text, Theme.textDim, Theme.nightAmount)
             opacity: 0.92
             font.family: Theme.fontFamily
             font.pixelSize: 26
@@ -87,7 +88,7 @@ Item {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 90
         visible: Weather.available
-        overPhoto: page.showPhoto
+        overPhoto: photo.opacity
     }
 
     TapHandler {

@@ -10,14 +10,16 @@ import EspressoClock.System
 Rectangle {
     id: strip
 
-    property bool overPhoto: false
+    // 0 = on the plain background, 1 = over the photo. A real number so the
+    // card can fade along with the photo instead of switching at once.
+    property real overPhoto: 0
     readonly property int padding: 28
 
     width: 900
     height: 104
     radius: Theme.radiusCard
-    color: overPhoto ? Qt.rgba(0.04, 0.05, 0.07, 0.55) : Theme.surface
-    border.color: overPhoto ? Qt.rgba(1, 1, 1, 0.10) : Theme.line
+    color: Theme.mix(Theme.surface, Qt.rgba(0.04, 0.05, 0.07, 0.55), overPhoto)
+    border.color: Theme.mix(Theme.line, Qt.rgba(1, 1, 1, 0.10), overPhoto)
 
     Row {
         id: current

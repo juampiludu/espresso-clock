@@ -31,5 +31,13 @@ qt_add_qml_module(espresso_ui
         fonts/OFL.txt
 )
 
+# GLSL 440 source, compiled with qsb into the variants Qt needs: GLSL ES 100
+# for the SGX540 (GLES 2.0) and desktop GLSL for the PC.
+qt_add_shaders(espresso_ui "espresso_ui_shaders"
+    PREFIX "/qt/qml/EspressoClock/Ui"
+    GLSL "100es,120,150"
+    FILES shaders/tint.frag
+)
+
 target_include_directories(espresso_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(espresso_ui PUBLIC Qt6::Quick Qt6::Svg PRIVATE espresso_system)

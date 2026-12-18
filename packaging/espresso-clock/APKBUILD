@@ -10,7 +10,7 @@ url="https://github.com/juampiludu/espresso-clock"
 arch="armv7"
 license="MIT AND OFL-1.1"
 depends="font-inter mesa-sgx pvr-musl-compat qt6-qtdeclarative qt6-qtsvg ti-sgx-um"
-makedepends="cmake qt6-qtbase-dev qt6-qtdeclarative-dev qt6-qtsvg-dev samurai"
+makedepends="cmake qt6-qtbase-dev qt6-qtdeclarative-dev qt6-qtshadertools-dev qt6-qtsvg-dev samurai"
 source="espresso-clock.service eglfs.json"
 
 build() {

@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT
 //
-// A line icon in any color, rendered by IconProvider (C++) at exactly
-// size x size pixels. Changing the color requests a new, cached image.
+// A line icon in any color. IconProvider (C++) rasterizes the SVG once, in
+// white, at exactly size x size pixels; a tiny fragment shader then paints it
+// in the requested color on the GPU. Changing or animating the color costs
+// nothing: no new image is rendered or cached.
 import QtQuick
 
-Image {
+Item {
     id: icon
 
     required property string name
@@ -13,7 +15,19 @@ Image {
 
     width: size
     height: size
-    sourceSize: Qt.size(size, size)
-    source: "image://icon/" + name + "/" + color.toString().slice(1)
-    fillMode: Image.Pad
+
+    Image {
+        id: mask
+        anchors.fill: parent
+        visible: false // only used as the shader's texture
+        sourceSize: Qt.size(icon.size, icon.size)
+        source: "image://icon/" + icon.name + "/ffffff"
+    }
+
+    ShaderEffect {
+        anchors.fill: parent
+        property variant source: mask
+        property color tint: icon.color
+        fragmentShader: "qrc:/qt/qml/EspressoClock/Ui/shaders/tint.frag.qsb"
+    }
 }

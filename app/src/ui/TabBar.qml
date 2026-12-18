@@ -45,9 +45,20 @@ Rectangle {
                 height: bar.height - 2 * bar.inset
                 radius: height / 2
                 clip: true
-                color: active ? Theme.accent : "transparent"
+                color: "transparent"
                 Behavior on width { NumberAnimation { duration: Theme.animMs; easing.type: Theme.easing } }
-                Behavior on color { ColorAnimation { duration: Theme.animMs } }
+
+                // The pill always uses the live accent (which fades with night
+                // mode); only its opacity animates when the tab is selected.
+                // A ColorAnimation here would restart on every frame of the
+                // night fade and lag behind the rest of the screen.
+                Rectangle {
+                    anchors.fill: parent
+                    radius: parent.radius
+                    color: Theme.accent
+                    opacity: tab.active ? 1 : 0
+                    Behavior on opacity { NumberAnimation { duration: Theme.animMs } }
+                }
 
                 // Icon left-aligned at the position that centers it in an idle
                 // tab; the label is revealed as the tab widens (clip).
