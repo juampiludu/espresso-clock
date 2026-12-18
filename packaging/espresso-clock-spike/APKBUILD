@@ -1,0 +1,29 @@
+# Maintainer: juampiludu <juanzakka@gmail.com>
+#
+# Qt 6 Quick spike (roadmap Stage 4.0). The source lives in app/spike; build with:
+#   pmbootstrap build --arch armv7 --src=app/spike espresso-clock-spike
+pkgname=espresso-clock-spike
+pkgver=0.1.0
+pkgrel=0
+pkgdesc="Qt 6 Quick spike for espresso-clock: big clock and animated tabs on the SGX540"
+url="https://github.com/juampiludu/espresso-clock"
+arch="armv7"
+license="MIT"
+depends="font-inter mesa-sgx pvr-musl-compat qt6-qtdeclarative ti-sgx-um"
+makedepends="cmake qt6-qtbase-dev qt6-qtdeclarative-dev samurai"
+options="!check"
+source="espresso-clock-spike.service kms.json"
+
+build() {
+	cmake -B build -G Ninja \
+		-DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_INSTALL_PREFIX=/usr
+	cmake --build build
+}
+
+package() {
+	DESTDIR="$pkgdir" cmake --install build
+	install -Dm644 "$srcdir"/espresso-clock-spike.service \
+		"$pkgdir"/usr/lib/systemd/system/espresso-clock-spike.service
+	install -Dm644 "$srcdir"/kms.json "$pkgdir"/etc/espresso-clock/kms.json
+}
