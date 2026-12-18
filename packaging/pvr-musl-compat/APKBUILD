@@ -1,0 +1,23 @@
+# Maintainer: juampiludu <juanzakka@gmail.com>
+pkgname=pvr-musl-compat
+pkgver=0.1.0
+pkgrel=0
+pkgdesc="mmap() shim so TI's glibc-built SGX userspace (32-bit off_t) works on musl"
+url="https://github.com/juampiludu/espresso-clock"
+arch="armv7"
+license="MIT"
+options="!check"
+source="pvr-musl-compat.c"
+builddir="$srcdir"
+
+build() {
+	${CC:-cc} $CFLAGS -O2 -Wall -Wextra -fPIC -shared \
+		-o libpvr-musl-compat.so pvr-musl-compat.c $LDFLAGS
+}
+
+package() {
+	install -Dm755 libpvr-musl-compat.so "$pkgdir"/usr/lib/libpvr-musl-compat.so
+}
+sha512sums="
+5730ecd7eb60fa8b604f2cca6e308010a8074617da2f1de74fc5c3cb97fc49685b0b16b850d3f4d4876d75e092beb594962f87fc6e847d58a70fc6989aa60f2d  pvr-musl-compat.c
+"
