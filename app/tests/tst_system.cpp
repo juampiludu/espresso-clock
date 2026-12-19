@@ -3,6 +3,7 @@
 #include "backlight.h"
 #include "battery.h"
 #include "clock.h"
+#include "colorscience.h"
 #include "network.h"
 #include "orientation.h"
 #include "systeminfo.h"
@@ -11,6 +12,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QImage>
+#include <QPainter>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -31,6 +34,53 @@ class TestSystem : public QObject
     Q_OBJECT
 
 private slots:
+    // OKLCH reference values from the spec's own converter.
+    void oklchRoundTrip()
+    {
+        const ColorScience::Oklch white = ColorScience::toOklch(Qt::white);
+        QVERIFY(qAbs(white.L - 1.0) < 1e-3);
+        QVERIFY(white.C < 1e-3);
+        const ColorScience::Oklch red = ColorScience::toOklch(QColor(255, 0, 0));
+        QVERIFY(qAbs(red.L - 0.628) < 2e-3);
+        QVERIFY(qAbs(red.C - 0.258) < 2e-3);
+        QVERIFY(qAbs(red.h - 29.2) < 0.5);
+        for (const char *hex : {"#3c5a8c", "#a8d391", "#fcaf91", "#808080"}) {
+            const QColor color = QColor::fromString(QLatin1StringView(hex));
+            const QColor back = ColorScience::fromOklch(ColorScience::toOklch(color));
+            QVERIFY2(qAbs(back.red() - color.red()) <= 1 && qAbs(back.green() - color.green()) <= 1
+                         && qAbs(back.blue() - color.blue()) <= 1,
+                     hex);
+        }
+    }
+
+    void wcagContrast()
+    {
+        QVERIFY(qAbs(ColorScience::contrast(Qt::white, Qt::black) - 21.0) < 1e-6);
+        QVERIFY(qAbs(ColorScience::contrast(Qt::gray, Qt::gray) - 1.0) < 1e-9);
+        QCOMPARE(ColorScience::hueDistance(350, 10), 20.0);
+        QCOMPARE(ColorScience::hueDistance(10, 190), 180.0);
+    }
+
+    void dominantColorFollowsTheVividArea()
+    {
+        // Mostly grey sky with a smaller red area: the red wins.
+        QImage image(200, 100, QImage::Format_RGB32);
+        image.fill(QColor(120, 125, 130));
+        QPainter(&image).fillRect(0, 60, 200, 40, QColor(200, 40, 30));
+        const QColor dominant = ColorScience::dominantColor(image);
+        QVERIFY(dominant.isValid());
+        QVERIFY(ColorScience::hueDistance(ColorScience::toOklch(dominant).h,
+                                          ColorScience::toOklch(QColor(200, 40, 30)).h) < 10);
+    }
+
+    void dominantColorOfAGreyImageIsInvalid()
+    {
+        QImage image(64, 64, QImage::Format_RGB32);
+        image.fill(QColor(90, 90, 92));
+        QVERIFY(!ColorScience::dominantColor(image).isValid());
+        QVERIFY(!ColorScience::dominantColor(QImage()).isValid());
+    }
+
     void msUntilNextMinute_data()
     {
         QTest::addColumn<QTime>("time");

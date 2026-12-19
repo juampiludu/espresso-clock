@@ -67,6 +67,10 @@ public:
     QDateTime updated() const { return m_snapshot.time; }
 
     // Pure helpers, unit tested.
+    // Reads the weather file again ("Actualizar clima"). Stage 4.5 turns this
+    // into a fetch from Open-Meteo.
+    Q_INVOKABLE void reload();
+
     static Snapshot parse(const QByteArray &json); // Open-Meteo /v1/forecast
     static Condition describe(int wmoCode, bool isDay);
     static QString dayLabel(const QDate &date, const QDate &today);
@@ -75,7 +79,6 @@ signals:
     void changed();
 
 private:
-    void reload();
     int todayIndex() const; // first forecast day that is not in the past
 
     QString m_path;

@@ -11,9 +11,14 @@ qt_add_qml_module(espresso-clock
     IMPORTS EspressoClock.Ui EspressoClock.System
     QML_FILES
         Main.qml
+        QuickPanel.qml
         pages/ClockPage.qml
+        pages/WeatherPage.qml
+        pages/CalendarPage.qml
+        pages/calendar.mjs
+        pages/AppsPage.qml
+        pages/SystemScreen.qml
         pages/PlaceholderPage.qml
-        pages/SystemPage.qml
 )
 
 target_link_libraries(espresso-clock PRIVATE

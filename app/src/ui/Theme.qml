@@ -1,24 +1,51 @@
 // SPDX-License-Identifier: MIT
 //
-// Design tokens, from the "espresso-clock UI" design canvas. Every component
-// reads its colors, type and spacing from here, so one change restyles the
-// whole app through bindings:
-//   - seedColor: later derived from the wallpaper photo (Stage 4.6);
-//   - night: dim, low-contrast palette for the dark hours (Stage 4.9).
+// Design tokens, from the "espresso-clock UI" design canvas (v2, One UI 9
+// style). Every component reads its colors, type and spacing from here, so one
+// change restyles the whole app through bindings.
+//
+// Color system ("Sistema de color" on the canvas):
+//   - The wallpaper suggests a color (Wallpaper.dominant); Palettes snaps it to
+//     one of nine hand-tuned palettes. The raw photo color is never shown.
+//   - Day: tinted glass over the photo; the accent marks what is active.
+//   - Night: no photo, dim grey with a trace of the palette.
 //
 // Night mode is not a switch between two palettes: nightAmount animates from
 // 0 to 1 (fadeMs) and every color is a mix of its day and night value, so the
-// whole screen fades together.
+// whole screen fades together. A new palette also fades in (paletteFade).
 pragma Singleton
 
 import QtQuick
+import EspressoClock.System
 
 QtObject {
     id: theme
 
     // Inputs
-    property color seedColor: "#9CC3FF"
+    // A palette id chosen in Settings (Stage 4.7); empty = "Automático (de la foto)".
+    property string paletteChoice: ""
     property bool night: false
+
+    readonly property palette palette: paletteChoice !== "" ? Palettes.byId(paletteChoice)
+        : Wallpaper.available || Wallpaper.hasDominant ? Palettes.pick(Wallpaper.dominant)
+        : Palettes.byId("azul") // no photo at all: the default look of the design
+
+    // The palette's colors, animated when the palette changes.
+    property color paletteAccent: palette.accent
+    property color paletteOnAccent: palette.onAccent
+    property color paletteDeep: palette.deep
+    onPaletteChanged: {
+        paletteFade.stop()
+        accentFade.to = palette.accent
+        onAccentFade.to = palette.onAccent
+        deepFade.to = palette.deep
+        paletteFade.start()
+    }
+    readonly property ParallelAnimation paletteFade: ParallelAnimation {
+        ColorAnimation { id: accentFade; target: theme; property: "paletteAccent"; duration: theme.fadeMs * 2 }
+        ColorAnimation { id: onAccentFade; target: theme; property: "paletteOnAccent"; duration: theme.fadeMs * 2 }
+        ColorAnimation { id: deepFade; target: theme; property: "paletteDeep"; duration: theme.fadeMs * 2 }
+    }
 
     // 0 = day, 1 = night, animated whenever `night` changes.
     property real nightAmount: 0
@@ -39,35 +66,47 @@ QtObject {
                        day.b + (night.b - day.b) * t,
                        day.a + (night.a - day.a) * t)
     }
+    function alpha(color, a) {
+        return Qt.rgba(color.r, color.g, color.b, a)
+    }
 
-    // Colors: day and night values, and the mixed value components use.
-    readonly property color dayBackground: "#0E1117"
-    readonly property color nightBackground: "#000000"
-    readonly property color daySurface: "#181C24"
-    readonly property color nightSurface: "#0A0C10"
-    readonly property color daySurfaceRaised: "#222833"
-    readonly property color nightSurfaceRaised: "#111318"
-    readonly property color dayLine: "#262C37"
-    readonly property color nightLine: "#14171C"
-    readonly property color dayText: "#F4F6FA"
-    readonly property color nightText: "#7E838C"
-    readonly property color dayTextDim: "#A9B0BC"
-    readonly property color nightTextDim: "#555A62"
-    readonly property color dayTextOnAccent: "#0D1420"
-    readonly property color nightTextOnAccent: "#B8BEC8"
-    readonly property color dayDanger: "#FF9C8F"
-    readonly property color nightDanger: "#7A3A33"
+    // Colors. Day values come from the palette; night values are fixed greys.
+    // mix() needs real colors: a string literal has no .r/.g/.b in JavaScript.
+    readonly property color white: "#FFFFFF"
+    readonly property color black: "#000000"
+    readonly property color nightInk: "#8A8F98"
+    readonly property color nightInkSoft: "#5C616A"
+    readonly property color nightTextOnAccent: "#0B0D11"
+    readonly property color nightIconBackground: "#15171B"
+    readonly property color dayDanger: "#FFB4A8"
+    readonly property color nightDanger: "#8C625C"
+    readonly property color nightAccent: mix(paletteAccent, nightInkSoft, 0.8)
 
-    readonly property color background: mix(dayBackground, nightBackground, nightAmount)
-    readonly property color surface: mix(daySurface, nightSurface, nightAmount)
-    readonly property color surfaceRaised: mix(daySurfaceRaised, nightSurfaceRaised, nightAmount)
-    readonly property color line: mix(dayLine, nightLine, nightAmount)
-    readonly property color text: mix(dayText, nightText, nightAmount)
-    readonly property color textDim: mix(dayTextDim, nightTextDim, nightAmount)
-    readonly property color accent: mix(seedColor, Qt.darker(seedColor, 2.2), nightAmount)
+    // Background where there is no photo (and the photo's tint).
+    readonly property color base: mix(paletteDeep, black, nightAmount)
+    // Text and icons.
+    readonly property color ink: mix(white, nightInk, nightAmount)
+    readonly property color inkSoft: mix(alpha(white, 0.78), nightInkSoft, nightAmount)
+    // Glass cards and capsules, and their hairline.
+    readonly property color glass: mix(alpha(paletteAccent, 0.14), alpha(white, 0.05), nightAmount)
+    readonly property color glassLine: mix(alpha(paletteAccent, 0.24), alpha(white, 0.06), nightAmount)
+    // Inactive round buttons, slider tracks.
+    readonly property color chip: mix(alpha(paletteAccent, 0.20), alpha(white, 0.08), nightAmount)
+    // Active and selected things, and what is drawn on them.
+    readonly property color accent: mix(paletteAccent, nightAccent, nightAmount)
     // Not "onAccent": QML would read that name as the change handler of "accent".
-    readonly property color textOnAccent: mix(dayTextOnAccent, nightTextOnAccent, nightAmount)
+    readonly property color textOnAccent: mix(paletteOnAccent, nightTextOnAccent, nightAmount)
+    // Grab handles (quick panel).
+    readonly property color handle: mix(alpha(white, 0.55), alpha(white, 0.15), nightAmount)
+    // Darkening over the photo so white text stays legible (Stage 4.6 tunes it per photo).
+    readonly property color scrim: alpha(paletteDeep, 0.38)
+    // Themed app icons.
+    readonly property color iconBackground: mix(alpha(paletteDeep, 0.88), nightIconBackground, nightAmount)
+    // Fixed meanings, the same with every palette: holidays and Sundays, and
+    // dangerous actions waiting for confirmation (power off).
+    readonly property color holiday: mix(dayDanger, nightDanger, nightAmount)
     readonly property color danger: mix(dayDanger, nightDanger, nightAmount)
+    readonly property color textOnDanger: "#3A0E08"
 
     // Type. Outfit (bundled, OFL) for the big numbers, as in the design;
     // Inter (font-inter) for everything else.
@@ -86,9 +125,9 @@ QtObject {
     readonly property int clockWeight: Font.Medium
 
     // Shape and spacing
-    readonly property int radiusCard: 24
-    readonly property int spacing: 16
-    readonly property int margin: 32
+    readonly property int radiusCard: 32
+    readonly property int spacing: 14
+    readonly property int margin: 30
 
     // Motion: one duration and one curve for every transition, as in One UI.
     readonly property int animMs: 350

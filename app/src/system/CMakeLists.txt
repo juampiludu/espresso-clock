@@ -10,6 +10,7 @@ qt_add_qml_module(espresso_system
         battery.h battery.cpp
         weather.h weather.cpp
         wallpaper.h wallpaper.cpp
+        colorscience.h colorscience.cpp
         backlight.h backlight.cpp
         orientation.h orientation.cpp
         power.h power.cpp
@@ -19,4 +20,4 @@ qt_add_qml_module(espresso_system
 )
 
 target_include_directories(espresso_system PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(espresso_system PUBLIC Qt6::Core Qt6::Qml Qt6::DBus Qt6::Network Qt6::Concurrent)
+target_link_libraries(espresso_system PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::DBus Qt6::Network Qt6::Concurrent)

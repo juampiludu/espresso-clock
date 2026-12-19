@@ -10,7 +10,7 @@ Item {
     id: icon
 
     required property string name
-    property color color: Theme.text
+    property color color: Theme.ink
     property int size: 24
 
     width: size

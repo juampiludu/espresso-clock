@@ -1,59 +1,61 @@
 // SPDX-License-Identifier: MIT
 //
-// The weather card at the bottom of the clock page: current conditions on the
-// left, the next days on the right. Translucent when it sits over the photo.
+// The glass weather widget of the clock page: today in an accent circle, the
+// temperature and condition, then the next days. Tapping it opens Clima.
 pragma ComponentBehavior: Bound
 
 import QtQuick
 import EspressoClock.System
 
-Rectangle {
-    id: strip
+Card {
+    id: card
 
-    // 0 = on the plain background, 1 = over the photo. A real number so the
-    // card can fade along with the photo instead of switching at once.
-    property real overPhoto: 0
-    readonly property int padding: 28
+    signal activated()
 
     width: 900
-    height: 104
-    radius: Theme.radiusCard
-    color: Theme.mix(Theme.surface, Qt.rgba(0.04, 0.05, 0.07, 0.55), overPhoto)
-    border.color: Theme.mix(Theme.line, Qt.rgba(1, 1, 1, 0.10), overPhoto)
+    height: 112
+    radius: 40
 
     Row {
         id: current
-        x: strip.padding
+        x: 16
         anchors.verticalCenter: parent.verticalCenter
-        spacing: 16
+        spacing: 22
 
-        Icon {
+        Rectangle {
             anchors.verticalCenter: parent.verticalCenter
-            name: Weather.icon
-            size: 52
+            width: 80
+            height: 80
+            radius: 40
             color: Theme.accent
+            Icon {
+                anchors.centerIn: parent
+                name: Weather.icon
+                size: 42
+                color: Theme.textOnAccent
+            }
         }
         Text {
             anchors.verticalCenter: parent.verticalCenter
             text: Weather.temperature + "°"
-            color: Theme.text
+            color: Theme.ink
             font.family: Theme.displayFamily
             font.pixelSize: 56
-            font.weight: Font.Light
+            font.weight: Font.Medium
         }
         Column {
             anchors.verticalCenter: parent.verticalCenter
-            spacing: 4
+            spacing: 3
             Text {
                 text: Weather.condition
-                color: Theme.text
+                color: Theme.ink
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.textMd
                 font.weight: Font.DemiBold
             }
             Text {
                 text: "Máx " + Weather.high + "° · Mín " + Weather.low + "°"
-                color: Theme.textDim
+                color: Theme.inkSoft
                 font.family: Theme.fontFamily
                 font.pixelSize: 14
             }
@@ -62,17 +64,17 @@ Rectangle {
 
     Rectangle {
         id: divider
-        x: current.x + current.width + 24
+        x: current.x + current.width + 22
         anchors.verticalCenter: parent.verticalCenter
         width: 1
-        height: 64
-        color: Qt.rgba(1, 1, 1, 0.16)
+        height: 60
+        color: Theme.glassLine
     }
 
     Row {
         id: days
         readonly property real columnWidth:
-            (strip.width - strip.padding - divider.x - 1 - 16) / Math.max(Weather.forecast.length, 1)
+            (card.width - 30 - divider.x - 1 - 16) / Math.max(Weather.forecast.length, 1)
         x: divider.x + 1 + 16
         anchors.verticalCenter: parent.verticalCenter
 
@@ -81,12 +83,13 @@ Rectangle {
             Column {
                 id: day
                 required property var modelData
+                required property int index
                 width: days.columnWidth
-                spacing: 6
+                spacing: 5
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: day.modelData.label
-                    color: Theme.textDim
+                    text: day.index === 0 ? "Hoy" : day.modelData.label
+                    color: Theme.inkSoft
                     font.family: Theme.fontFamily
                     font.pixelSize: Theme.textXs
                     font.weight: Font.DemiBold
@@ -94,21 +97,21 @@ Rectangle {
                 Icon {
                     anchors.horizontalCenter: parent.horizontalCenter
                     name: day.modelData.icon
-                    size: 26
+                    size: 24
                 }
                 Row {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    spacing: 6
+                    spacing: 5
                     Text {
                         text: day.modelData.high + "°"
-                        color: Theme.text
+                        color: Theme.ink
                         font.family: Theme.fontFamily
                         font.pixelSize: 14
                         font.weight: Font.DemiBold
                     }
                     Text {
                         text: day.modelData.low + "°"
-                        color: Theme.textDim
+                        color: Theme.inkSoft
                         font.family: Theme.fontFamily
                         font.pixelSize: 14
                     }
@@ -116,4 +119,6 @@ Rectangle {
             }
         }
     }
+
+    TapHandler { onTapped: card.activated() }
 }

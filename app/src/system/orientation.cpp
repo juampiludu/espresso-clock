@@ -41,6 +41,23 @@ Orientation::Orientation(QObject *parent) : QObject(parent)
     sample();
 }
 
+void Orientation::setEnabled(bool enabled)
+{
+    if (enabled == m_enabled)
+        return;
+    m_enabled = enabled;
+    m_streak = 0;
+    if (available()) {
+        if (enabled) {
+            m_timer.start();
+            sample();
+        } else {
+            m_timer.stop();
+        }
+    }
+    emit enabledChanged();
+}
+
 void Orientation::sample()
 {
     double g[3] = {0, 0, 0};

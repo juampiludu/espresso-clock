@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: MIT
 //
-// The window: four pages side by side in a horizontal ListView (swipe or tap
-// a tab to change), the status bar on top and the tab bar at the bottom.
+// The window, as in the v2 design. From back to front:
+//   - Backdrop: the photo, sharp on Reloj and blurred elsewhere; the swipe
+//     between pages crossfades the two;
+//   - the pager: four transparent pages side by side in a horizontal ListView
+//     (swipe or tap a tab to change);
+//   - an app screen, over the pages, when an app is open (Apps tab);
+//   - the status bar on top and the tab bar at the bottom;
+//   - the quick panel, pulled down from the top edge.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -15,19 +21,47 @@ Window {
     // Set from C++ (main.cpp) for development and screenshots.
     property int initialPage: 0
     property bool startNight: false
+    property bool startPanel: false
+    property string startApp: ""
 
     width: 1024
     height: 600
     visible: true
     // Full screen on the tablet (eglfs); a 1024x600 window on the PC.
     visibility: Qt.platform.pluginName === "eglfs" ? Window.FullScreen : Window.Windowed
-    color: Theme.background
+    color: "black"
     title: "espresso-clock"
+
+    // The open app (empty: none). Apps are full-screen pages over the tabs.
+    property string appId: ""
+    property string appTitle: ""
+    property string appIcon: ""
+    function openApp(id, title, icon) {
+        if (id === "energia") { // power lives in the quick panel
+            panel.open()
+            return
+        }
+        appTitle = title
+        appIcon = icon
+        appId = id
+        panel.close()
+    }
 
     Component.onCompleted: {
         Theme.night = startNight
         pager.positionViewAtIndex(initialPage, ListView.Beginning)
         pager.currentIndex = initialPage
+        if (startApp !== "")
+            openApp(startApp, startApp === "sistema" ? "Sistema" : startApp, "info")
+        if (startPanel)
+            panel.progress = 1
+    }
+
+    // SystemInfo polls every 5 s, only while someone shows its numbers.
+    Binding {
+        target: SystemInfo
+        property: "active"
+        value: pager.currentIndex === 3 || panel.isOpen || root.appId === "sistema"
     }
 
     // Everything on screen lives in this item, so the whole UI can turn
@@ -48,6 +82,13 @@ Window {
             }
         }
 
+        // 1 on the clock page, falling to 0 one page away (follows the finger).
+        Backdrop {
+            anchors.fill: parent
+            sharpness: root.appId !== "" ? 0
+                : Math.max(0, 1 - Math.abs(clockPage.x - pager.contentX) / Math.max(1, pager.width))
+        }
+
         // Single source of truth for the selected page: the pager's currentIndex.
         ListView {
             id: pager
@@ -60,12 +101,69 @@ Window {
             boundsBehavior: Flickable.StopAtBounds
             // Only the visible page (plus the ones being swiped in) is rendered.
             cacheBuffer: 0
+            interactive: root.appId === ""
+            opacity: root.appId === "" ? 1 : 0
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: Theme.fadeMs; easing.type: Theme.fadeEasing } }
 
             model: ObjectModel {
-                ClockPage { width: pager.width; height: pager.height }
-                PlaceholderPage { width: pager.width; height: pager.height; title: "Clima"; icon: "weather" }
-                PlaceholderPage { width: pager.width; height: pager.height; title: "Calendario"; icon: "calendar" }
-                SystemPage { width: pager.width; height: pager.height; active: pager.currentIndex === 3 }
+                ClockPage {
+                    id: clockPage
+                    width: pager.width
+                    height: pager.height
+                    onWeatherRequested: pager.currentIndex = 1
+                }
+                WeatherPage { width: pager.width; height: pager.height }
+                CalendarPage { width: pager.width; height: pager.height }
+                AppsPage {
+                    width: pager.width
+                    height: pager.height
+                    onAppRequested: (id, title, icon) => root.openApp(id, title, icon)
+                }
+            }
+        }
+
+        // The open app: a header with the back button and the title, then the
+        // app itself. Apps that later stages build are placeholders.
+        Item {
+            id: appScreen
+            anchors.fill: parent
+            opacity: root.appId !== "" ? 1 : 0
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: Theme.fadeMs; easing.type: Theme.fadeEasing } }
+
+            Row {
+                x: Theme.margin - 6
+                y: 56
+                spacing: 12
+                IconButton { icon: "arrow-left"; onClicked: root.appId = "" }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.appTitle
+                    color: Theme.ink
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 30
+                    font.weight: Font.DemiBold
+                }
+            }
+
+            Loader {
+                anchors.fill: parent
+                anchors.topMargin: 122
+                active: root.appId !== ""
+                sourceComponent: root.appId === "sistema" ? systemApp : placeholderApp
+            }
+            Component {
+                id: systemApp
+                SystemScreen {}
+            }
+            Component {
+                id: placeholderApp
+                PlaceholderPage {
+                    title: root.appTitle
+                    icon: root.appIcon
+                    stage: ({ fotos: "4.6", teclado: "4.8", terminal: "4.8" })[root.appId] || "4.7"
+                }
             }
         }
 
@@ -73,20 +171,29 @@ Window {
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.topMargin: 14
+            anchors.topMargin: 10
             anchors.leftMargin: Theme.margin
             anchors.rightMargin: Theme.margin
-            showTime: pager.currentIndex !== 0
+            showTime: pager.currentIndex !== 0 || root.appId !== ""
         }
 
         TabBar {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
             anchors.bottomMargin: 18
+            opacity: root.appId === "" ? 1 : 0
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: Theme.fadeMs; easing.type: Theme.fadeEasing } }
             labels: ["Reloj", "Clima", "Calendario", "Apps"]
             icons: ["clock", "weather", "calendar", "apps"]
             currentIndex: pager.currentIndex
             onSelected: index => pager.currentIndex = index
+        }
+
+        QuickPanel {
+            id: panel
+            anchors.fill: parent
+            onAppRequested: (id, title, icon) => root.openApp(id, title, icon)
         }
     }
 }

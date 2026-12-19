@@ -5,8 +5,10 @@ qt_add_library(espresso_ui STATIC)
 set_source_files_properties(Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 set(ICONS
-    apps bolt calendar clock cloud fog image info keyboard moon pin power rain
-    restart settings snow storm sun terminal weather wifi wifi-off
+    apps arrow-left battery bolt calendar chevron-left chevron-right clock cloud
+    drop edit fog gauge image info keyboard lock moon more pin power rain restart
+    rotate saver settings snow storm sun sunrise terminal umbrella weather wifi
+    wifi-off wind
 )
 list(TRANSFORM ICONS PREPEND "icons/")
 list(TRANSFORM ICONS APPEND ".svg")
@@ -17,6 +19,7 @@ qt_add_qml_module(espresso_ui
     IMPORTS EspressoClock.System
     SOURCES
         iconprovider.h iconprovider.cpp
+        palettes.h palettes.cpp
     QML_FILES
         Theme.qml
         Icon.qml
@@ -24,8 +27,11 @@ qt_add_qml_module(espresso_ui
         Card.qml
         TabBar.qml
         StatusBar.qml
-        WeatherStrip.qml
-        LevelSlider.qml
+        Backdrop.qml
+        WeatherCard.qml
+        PillSlider.qml
+        InfoPill.qml
+        Ring.qml
     RESOURCES
         ${ICONS}
         fonts/Outfit-Variable.ttf
@@ -37,8 +43,8 @@ qt_add_qml_module(espresso_ui
 qt_add_shaders(espresso_ui "espresso_ui_shaders"
     PREFIX "/qt/qml/EspressoClock/Ui"
     GLSL "100es,120,150"
-    FILES shaders/tint.frag
+    FILES shaders/tint.frag shaders/ring.frag
 )
 
 target_include_directories(espresso_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(espresso_ui PUBLIC Qt6::Quick Qt6::Svg PRIVATE espresso_system)
+target_link_libraries(espresso_ui PUBLIC Qt6::Quick Qt6::Svg espresso_system)

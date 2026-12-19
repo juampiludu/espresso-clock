@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //
-// "Sistema": brightness, orientation, network, health numbers and power.
-// It lives in the Apps tab for now; in Stage 4.7 it becomes one of the apps.
+// The "Sistema" app (opened from Apps): brightness, network, health numbers
+// and power. Main's app screen draws the title and the back button.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -11,23 +11,14 @@ import EspressoClock.System
 Item {
     id: page
 
-    // Set by Main.qml while this page is on screen: SystemInfo only polls then.
-    property bool active: false
-
-    Binding {
-        target: SystemInfo
-        property: "active"
-        value: page.active
-    }
-
     component Label: Text {
-        color: Theme.textDim
+        color: Theme.inkSoft
         font.family: Theme.fontFamily
         font.pixelSize: Theme.textXs
         font.weight: Font.DemiBold
     }
     component Value: Text {
-        color: Theme.text
+        color: Theme.ink
         font.family: Theme.fontFamily
         font.pixelSize: Theme.textLg
         font.weight: Font.Medium
@@ -67,8 +58,8 @@ Item {
         width: 180
         height: 56
         radius: height / 2
-        color: armed ? Theme.danger : tap.pressed ? Theme.surfaceRaised : Theme.background
-        Behavior on color { ColorAnimation { duration: 150 } }
+        color: armed ? Theme.danger : Theme.chip
+        opacity: tap.pressed ? 0.8 : 1
 
         Row {
             anchors.centerIn: parent
@@ -77,12 +68,12 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 name: button.icon
                 size: 22
-                color: button.armed ? Theme.textOnAccent : Theme.text
+                color: button.armed ? Theme.textOnDanger : Theme.ink
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 text: button.armed ? "Tocá de nuevo" : button.label
-                color: button.armed ? Theme.textOnAccent : Theme.text
+                color: button.armed ? Theme.textOnDanger : Theme.ink
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.textMd
                 font.weight: Font.DemiBold
@@ -106,21 +97,9 @@ Item {
         }
     }
 
-    Text {
-        id: title
-        x: Theme.margin
-        y: 50
-        text: "Sistema"
-        color: Theme.text
-        font.family: Theme.fontFamily
-        font.pixelSize: 30
-        font.weight: Font.DemiBold
-    }
-
     Grid {
         x: Theme.margin
-        anchors.top: title.bottom
-        anchors.topMargin: 14
+        y: 0
         columns: 2
         spacing: 14
         readonly property int cardWidth: (page.width - 2 * Theme.margin - spacing) / 2
@@ -128,7 +107,7 @@ Item {
         // Screen: brightness and orientation
         Card {
             width: parent.cardWidth
-            height: 178
+            height: 186
             Column {
                 anchors.fill: parent
                 anchors.margins: 20
@@ -141,8 +120,9 @@ Item {
                 Row {
                     width: parent.width
                     spacing: 14
-                    LevelSlider {
+                    PillSlider {
                         width: parent.width - levelText.width - 14
+                        height: 60
                         anchors.verticalCenter: parent.verticalCenter
                         enabled: Backlight.available
                         from: 1
@@ -162,7 +142,7 @@ Item {
         // Network
         Card {
             width: parent.cardWidth
-            height: 178
+            height: 186
             Column {
                 anchors.fill: parent
                 anchors.margins: 20
@@ -189,7 +169,7 @@ Item {
         // Health
         Card {
             width: parent.cardWidth
-            height: 178
+            height: 186
             Grid {
                 id: health
                 anchors.fill: parent
@@ -200,7 +180,7 @@ Item {
                 readonly property real cellWidth: (width - 2 * columnSpacing) / 3
                 Stat { maxWidth: health.cellWidth; valueSize: Theme.textMd; label: "CPU"; value: SystemInfo.cpuTemperature >= 0 ? SystemInfo.cpuTemperature + " °C" : "—" }
                 Stat { maxWidth: health.cellWidth; valueSize: Theme.textMd; label: "MEMORIA"; value: SystemInfo.memoryUsedMb + " / " + SystemInfo.memoryTotalMb + " MB" }
-                Stat { maxWidth: health.cellWidth; valueSize: Theme.textMd; label: "ALMACENAMIENTO"; value: SystemInfo.storageUsedGb.toFixed(1) + " / " + SystemInfo.storageTotalGb.toFixed(1) + " GB" }
+                Stat { maxWidth: health.cellWidth; valueSize: Theme.textMd; label: "ALMACENAMIENTO"; value: SystemInfo.storageUsedGb.toFixed(1).replace(".", ",") + " / " + SystemInfo.storageTotalGb.toFixed(1).replace(".", ",") + " GB" }
                 Stat { maxWidth: health.cellWidth; valueSize: Theme.textMd; label: "ENCENDIDA HACE"; value: SystemInfo.uptime }
                 Stat { maxWidth: health.cellWidth; valueSize: Theme.textMd; label: "BATERÍA"; value: Battery.available ? Battery.level + " %" : "—" }
             }
@@ -209,7 +189,7 @@ Item {
         // Power
         Card {
             width: parent.cardWidth
-            height: 178
+            height: 186
             Column {
                 anchors.fill: parent
                 anchors.margins: 20

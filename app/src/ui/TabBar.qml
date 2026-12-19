@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //
-// Pill-shaped tab bar, as in the design: the active tab widens into an
-// accent pill with icon and label; the others show only their icon.
+// Glass capsule with the tabs, as in the design: the active tab widens into
+// an accent pill with icon and label; the others show only their icon.
 // It does not change the page itself: it emits selected(index) and the owner
 // decides (one-way data flow: the state lives in one place).
 pragma ComponentBehavior: Bound
@@ -15,23 +15,24 @@ Rectangle {
     required property list<string> icons
     property int currentIndex: 0
 
-    readonly property int inset: 5
-    readonly property int idleWidth: 54
-    readonly property int activeWidth: 150
+    readonly property int inset: 6
+    readonly property int idleWidth: 56
+    readonly property int iconSize: 21
 
     signal selected(int index)
 
     width: row.width + 2 * inset
-    height: 54
+    height: 58
     radius: height / 2
-    color: Theme.surface
-    border.color: Theme.line
+    color: Theme.glass
+    border.color: Theme.glassLine
+    border.width: 1
 
     Row {
         id: row
         x: bar.inset
         y: bar.inset
-        spacing: 2
+        spacing: 4
 
         Repeater {
             model: bar.labels.length
@@ -41,7 +42,8 @@ Rectangle {
                 required property int index
                 readonly property bool active: bar.currentIndex === index
 
-                width: active ? bar.activeWidth : bar.idleWidth
+                // Active: as wide as icon + label, with the idle padding on both sides.
+                width: active ? bar.idleWidth + 8 + label.implicitWidth + 4 : bar.idleWidth
                 height: bar.height - 2 * bar.inset
                 radius: height / 2
                 clip: true
@@ -63,16 +65,17 @@ Rectangle {
                 // Icon left-aligned at the position that centers it in an idle
                 // tab; the label is revealed as the tab widens (clip).
                 Row {
-                    x: (bar.idleWidth - 20) / 2
+                    x: (bar.idleWidth - bar.iconSize) / 2
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 8
                     Icon {
                         anchors.verticalCenter: parent.verticalCenter
                         name: bar.icons[tab.index]
-                        size: 20
-                        color: tab.active ? Theme.textOnAccent : Theme.textDim
+                        size: bar.iconSize
+                        color: tab.active ? Theme.textOnAccent : Theme.ink
                     }
                     Text {
+                        id: label
                         anchors.verticalCenter: parent.verticalCenter
                         text: bar.labels[tab.index]
                         color: Theme.textOnAccent

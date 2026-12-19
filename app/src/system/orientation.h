@@ -22,6 +22,9 @@ class Orientation : public QObject
     QML_SINGLETON
     Q_PROPERTY(bool available READ available CONSTANT)
     Q_PROPERTY(bool upsideDown READ upsideDown NOTIFY upsideDownChanged)
+    // Rotation lock ("Girar pantalla" off): stop reading the accelerometer
+    // and keep the current orientation, as phones do.
+    Q_PROPERTY(bool enabled READ enabled WRITE setEnabled NOTIFY enabledChanged)
     // Last sample in m/s², for diagnostics and calibration.
     Q_PROPERTY(QString vector READ vector NOTIFY sampled)
 
@@ -37,6 +40,8 @@ public:
 
     bool available() const { return !m_dir.isEmpty(); }
     bool upsideDown() const { return m_upsideDown; }
+    bool enabled() const { return m_enabled; }
+    void setEnabled(bool enabled);
     QString vector() const { return m_vector; }
 
     // Pure helpers, unit tested.
@@ -45,6 +50,7 @@ public:
 
 signals:
     void upsideDownChanged();
+    void enabledChanged();
     void sampled();
 
 private:
@@ -55,6 +61,7 @@ private:
     Axis m_axis;
     QTimer m_timer;
     bool m_upsideDown = false;
+    bool m_enabled = true;
     Reading m_candidate = Indeterminate;
     int m_streak = 0;
     QString m_vector;
