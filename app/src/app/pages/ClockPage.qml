@@ -12,29 +12,33 @@ Item {
 
     signal weatherRequested()
 
-    Column {
-        anchors.centerIn: parent
-        anchors.verticalCenterOffset: Weather.available ? -62 : -16
-        spacing: 2
+    // Placed like the design (CSS line-height 0.82): Outfit's line box is
+    // 1.26 em tall but its digits only 0.74 em, so the box would push the
+    // date into the weather widget. Instead the digits' baseline and the
+    // date's top sit at fixed heights, worked out from the font's metrics.
+    // Without weather the pair moves down to stay centered.
+    readonly property real shift: Weather.available ? 0 : 63
 
-        Text {
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: Clock.time
-            color: Theme.ink
-            font.family: Theme.displayFamily
-            font.pixelSize: Theme.clockSize
-            font.weight: Theme.clockWeight
-            font.letterSpacing: -4
-        }
-        Text {
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: Clock.date
-            color: Theme.mix(Theme.ink, Theme.inkSoft, Theme.nightAmount)
-            opacity: 0.92
-            font.family: Theme.fontFamily
-            font.pixelSize: 26
-            font.weight: Font.Medium
-        }
+    Text {
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: 303 + page.shift - baselineOffset
+        text: Clock.time
+        color: Theme.ink
+        font.family: Theme.displayFamily
+        font.pixelSize: Theme.clockSize
+        font.weight: Theme.clockWeight
+        font.variableAxes: ({ "wght": Theme.clockWeight })
+        font.letterSpacing: -6
+    }
+    Text {
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: 329 + page.shift
+        text: Clock.date
+        color: Theme.mix(Theme.ink, Theme.inkSoft, Theme.nightAmount)
+        opacity: 0.92
+        font.family: Theme.fontFamily
+        font.pixelSize: 26
+        font.weight: Font.Medium
     }
 
     WeatherCard {

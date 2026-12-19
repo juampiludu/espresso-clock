@@ -124,8 +124,11 @@ QtObject {
     readonly property int textLg: 20
     readonly property int textXl: 28
     // The big clock: thick and large, readable across the room.
-    readonly property int clockSize: 210
-    readonly property int clockWeight: Font.Medium
+    readonly property int clockSize: 280
+    // Outfit Black, the font's heaviest. Outfit is a variable font: set its
+    // weight through font.variableAxes ("wght"), which Qt applies exactly;
+    // font.weight alone may pick the font's default (thin) instance.
+    readonly property int clockWeight: 900
 
     // Shape and spacing
     readonly property int radiusCard: 32
