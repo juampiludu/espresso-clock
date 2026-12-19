@@ -99,6 +99,12 @@ QtObject {
     readonly property color accent: mix(paletteAccent, nightAccent, nightAmount)
     // Not "onAccent": QML would read that name as the change handler of "accent".
     readonly property color textOnAccent: mix(paletteOnAccent, nightTextOnAccent, nightAmount)
+    // The big clock (user, 2026-12-19; canvas "Propuesta · hora en color de
+    // acento, con sombra"): the palette's accent by day, a dim version of it
+    // at night. Its soft shadow is the palette's deep color, gone at night.
+    readonly property color nightClockInk: mix(paletteAccent, nightInk, 0.55)
+    readonly property color clockInk: mix(paletteAccent, nightClockInk, nightAmount)
+    readonly property color clockShadow: alpha(mix(paletteDeep, black, 0.45), 0.7 * (1 - nightAmount))
     // Grab handles (quick panel).
     readonly property color handle: mix(alpha(white, 0.55), alpha(white, 0.15), nightAmount)
     // Darkening over the photo so white text stays legible (Stage 4.6 tunes it per photo).
