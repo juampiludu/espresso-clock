@@ -17,11 +17,11 @@ Item {
     // date into the weather widget. Instead the digits' baseline and the
     // date's top sit at fixed heights, worked out from the font's metrics.
     // Without weather the pair moves down to stay centered.
-    readonly property real shift: Weather.available ? 0 : 63
+    readonly property real shift: Weather.available ? 0 : 57
 
     Text {
         anchors.horizontalCenter: parent.horizontalCenter
-        y: 303 + page.shift - baselineOffset
+        y: 309 + page.shift - baselineOffset
         text: Clock.time
         color: Theme.ink
         font.family: Theme.displayFamily
@@ -32,7 +32,7 @@ Item {
     }
     Text {
         anchors.horizontalCenter: parent.horizontalCenter
-        y: 329 + page.shift
+        y: 335 + page.shift
         text: Clock.date
         color: Theme.mix(Theme.ink, Theme.inkSoft, Theme.nightAmount)
         opacity: 0.92

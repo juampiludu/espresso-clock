@@ -12,27 +12,27 @@ Card {
 
     signal activated()
 
-    width: 900
-    height: 112
-    radius: 40
+    width: 800
+    height: 100
+    radius: 36
     color: Theme.glassStrong
 
     Row {
         id: current
-        x: 16
+        x: 14
         anchors.verticalCenter: parent.verticalCenter
-        spacing: 22
+        spacing: 20
 
         Rectangle {
             anchors.verticalCenter: parent.verticalCenter
-            width: 80
-            height: 80
-            radius: 40
+            width: 72
+            height: 72
+            radius: 36
             color: Theme.accent
             Icon {
                 anchors.centerIn: parent
                 name: Weather.icon
-                size: 42
+                size: 38
                 color: Theme.textOnAccent
             }
         }
@@ -41,7 +41,7 @@ Card {
             text: Weather.temperature + "°"
             color: Theme.ink
             font.family: Theme.displayFamily
-            font.pixelSize: 56
+            font.pixelSize: 50
             font.weight: Font.Medium
         }
         Column {
@@ -65,18 +65,18 @@ Card {
 
     Rectangle {
         id: divider
-        x: current.x + current.width + 22
+        x: current.x + current.width + 20
         anchors.verticalCenter: parent.verticalCenter
         width: 1
-        height: 60
+        height: 54
         color: Theme.glassLine
     }
 
     Row {
         id: days
         readonly property real columnWidth:
-            (card.width - 30 - divider.x - 1 - 16) / Math.max(Weather.forecast.length, 1)
-        x: divider.x + 1 + 16
+            (card.width - 28 - divider.x - 1 - 20) / Math.max(Weather.forecast.length, 1)
+        x: divider.x + 1 + 20
         anchors.verticalCenter: parent.verticalCenter
 
         Repeater {
