@@ -16,7 +16,7 @@ set(QT_QML_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml)
 
 add_subdirectory(src/system)  # EspressoClock.System: C++ backends
 add_subdirectory(src/ui)      # EspressoClock.Ui: theme and reusable components
-add_subdirectory(src/app)     # EspressoClock: the executable, window and pages
+add_subdirectory(src/app)     # EspressoClock: window and pages, plus the executable
 
 include(CTest)
 if(BUILD_TESTING)

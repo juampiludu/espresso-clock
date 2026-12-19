@@ -92,6 +92,7 @@ Window {
         // Single source of truth for the selected page: the pager's currentIndex.
         ListView {
             id: pager
+            objectName: "pager" // found by tests/tst_app.cpp
             anchors.fill: parent
             orientation: ListView.Horizontal
             snapMode: ListView.SnapOneItem
@@ -101,7 +102,7 @@ Window {
             boundsBehavior: Flickable.StopAtBounds
             // Only the visible page (plus the ones being swiped in) is rendered.
             cacheBuffer: 0
-            interactive: root.appId === ""
+            interactive: root.appId === "" && !swipeGuard.vertical
             opacity: root.appId === "" ? 1 : 0
             visible: opacity > 0
             Behavior on opacity { NumberAnimation { duration: Theme.fadeMs; easing.type: Theme.fadeEasing } }
@@ -119,6 +120,43 @@ Window {
                     width: pager.width
                     height: pager.height
                     onAppRequested: (id, title, icon) => root.openApp(id, title, icon)
+                }
+            }
+        }
+
+        // A touch only swipes pages when it starts mostly horizontal: within
+        // maxAngle of the x axis. A passive PointHandler watches every touch
+        // without taking it; after the first few pixels it decides, and a
+        // steeper touch turns the pager off until the finger lifts (if the
+        // pager had already started, that cancels it and it snaps back).
+        //
+        // It lives in an empty item stacked *above* the pager: Qt delivers a
+        // touch from the top item down and stops at the first item that
+        // accepts it, and the pager accepts every press. A handler below the
+        // pager (on its parent) would never see the touch.
+        Item {
+            anchors.fill: parent
+            PointHandler {
+                id: swipeGuard
+                readonly property real maxAngle: 30 // degrees
+                readonly property real decideAfter: 6 // px
+                property bool decided: false
+                property bool vertical: false
+                onActiveChanged: {
+                    if (!active) {
+                        decided = false
+                        vertical = false
+                    }
+                }
+                onPointChanged: {
+                    if (!active || decided)
+                        return
+                    const dx = point.position.x - point.pressPosition.x
+                    const dy = point.position.y - point.pressPosition.y
+                    if (Math.hypot(dx, dy) < decideAfter)
+                        return
+                    decided = true
+                    vertical = Math.abs(dy) > Math.abs(dx) * Math.tan(maxAngle * Math.PI / 180)
                 }
             }
         }
@@ -192,6 +230,7 @@ Window {
 
         QuickPanel {
             id: panel
+            objectName: "panel"
             anchors.fill: parent
             onAppRequested: (id, title, icon) => root.openApp(id, title, icon)
         }

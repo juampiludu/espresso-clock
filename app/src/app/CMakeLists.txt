@@ -1,11 +1,8 @@
-# EspressoClock: the executable. It owns the window and the pages, and links
-# the static QML modules (their "plugin" targets register the types).
-qt_add_executable(espresso-clock
-    main.cpp
-    signalwatcher.h signalwatcher.cpp
-)
+# EspressoClock: the window and the pages, as a static QML module, so the
+# integration tests (tests/tst_app.cpp) can load the real Main.qml.
+qt_add_library(espresso_app STATIC)
 
-qt_add_qml_module(espresso-clock
+qt_add_qml_module(espresso_app
     URI EspressoClock
     VERSION 1.0
     IMPORTS EspressoClock.Ui EspressoClock.System
@@ -21,11 +18,19 @@ qt_add_qml_module(espresso-clock
         pages/PlaceholderPage.qml
 )
 
-target_link_libraries(espresso-clock PRIVATE
+# The static QML modules' "plugin" targets register their types when linked.
+target_link_libraries(espresso_app PUBLIC
     Qt6::Quick
     espresso_ui
     espresso_uiplugin
     espresso_systemplugin
 )
+
+# The executable: process setup only (signals, dev switches, screenshots).
+qt_add_executable(espresso-clock
+    main.cpp
+    signalwatcher.h signalwatcher.cpp
+)
+target_link_libraries(espresso-clock PRIVATE espresso_app espresso_appplugin)
 
 install(TARGETS espresso-clock RUNTIME DESTINATION bin)

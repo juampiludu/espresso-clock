@@ -57,26 +57,32 @@ Item {
 
     readonly property real dragDistance: height * 0.6
 
-    // The strip along the top edge that pulls the panel down (closed state).
-    Item {
+    // The strip along the top edge that pulls the panel down (closed state):
+    // the whole status bar. A MouseArea, not a DragHandler: it accepts the
+    // press at once (and preventStealing keeps it), so the pager underneath
+    // never sees this touch and cannot turn a slightly diagonal pull into a
+    // page swipe. A press that barely moves counts as a tap and opens.
+    MouseArea {
         width: parent.width
-        height: 48
+        height: 56
         enabled: !panel.isOpen
-        DragHandler {
-            target: null
-            xAxis.enabled: false
-            onTranslationChanged: {
-                if (active)
-                    panel.progress = Math.max(0, Math.min(1, translation.y / panel.dragDistance))
-            }
-            onActiveChanged: {
-                if (!active)
-                    panel.progress > 0.25 ? panel.open() : panel.close()
-                else
-                    settle.stop()
-            }
+        preventStealing: true
+        property real startY: 0
+        property bool moved: false
+        onPressed: mouse => {
+            startY = mouse.y
+            moved = false
+            settle.stop()
         }
-        TapHandler { onTapped: panel.open() }
+        onPositionChanged: mouse => {
+            const dy = mouse.y - startY
+            if (Math.abs(dy) > 8)
+                moved = true
+            if (moved)
+                panel.progress = Math.max(0, Math.min(1, dy / panel.dragDistance))
+        }
+        onReleased: !moved || panel.progress > 0.25 ? panel.open() : panel.close()
+        onCanceled: panel.close()
     }
 
     Item {
@@ -115,6 +121,7 @@ Item {
             anchors.leftMargin: 28
             anchors.rightMargin: 28
             showTime: false
+            showHandle: false
             place: ""
         }
 

@@ -12,3 +12,12 @@ target_compile_definitions(tst_ui PRIVATE
 add_test(NAME tst_ui COMMAND tst_ui)
 # Needs a QGuiApplication but no display.
 set_tests_properties(tst_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+# The real window and pages, offscreen, driven with synthetic touches.
+qt_add_executable(tst_app tst_app.cpp)
+target_link_libraries(tst_app PRIVATE Qt6::Test espresso_app espresso_appplugin)
+add_test(NAME tst_app COMMAND tst_app)
+# Software scene graph: no GPU needed (shader effects simply do not draw).
+# No sysfs, weather or wallpaper: the backends report "not available".
+set_tests_properties(tst_app PROPERTIES ENVIRONMENT
+    "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;ESPRESSO_SYSFS_ROOT=/nonexistent;ESPRESSO_WEATHER_FILE=/nonexistent;ESPRESSO_WALLPAPER=/nonexistent;ESPRESSO_DRY_POWER=1")
