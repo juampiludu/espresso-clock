@@ -89,6 +89,9 @@ QtObject {
     readonly property color inkSoft: mix(alpha(white, 0.78), nightInkSoft, nightAmount)
     // Glass cards and capsules, and their hairline.
     readonly property color glass: mix(alpha(paletteAccent, 0.14), alpha(white, 0.05), nightAmount)
+    // Glass over the sharp photo (clock page widgets): darker, tinted with
+    // the palette, so text stays legible on a busy photo.
+    readonly property color glassStrong: mix(alpha(mix(paletteDeep, paletteAccent, 0.12), 0.55), alpha(white, 0.05), nightAmount)
     readonly property color glassLine: mix(alpha(paletteAccent, 0.24), alpha(white, 0.06), nightAmount)
     // Inactive round buttons, slider tracks.
     readonly property color chip: mix(alpha(paletteAccent, 0.20), alpha(white, 0.08), nightAmount)

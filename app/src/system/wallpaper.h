@@ -25,6 +25,8 @@ class Wallpaper : public QObject
     QML_SINGLETON
     Q_PROPERTY(bool available READ available CONSTANT)
     Q_PROPERTY(QUrl source READ source CONSTANT)
+    // The same file as a local path (for image providers).
+    Q_PROPERTY(QString path READ path CONSTANT)
     Q_PROPERTY(QColor dominant READ dominant NOTIFY dominantChanged)
     Q_PROPERTY(bool hasDominant READ hasDominant NOTIFY dominantChanged)
 
@@ -33,6 +35,7 @@ public:
 
     bool available() const { return !m_source.isEmpty(); }
     QUrl source() const { return m_source; }
+    QString path() const { return m_source.toLocalFile(); }
     QColor dominant() const { return m_dominant; }
     bool hasDominant() const { return m_dominant.isValid(); }
 

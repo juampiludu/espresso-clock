@@ -15,6 +15,7 @@ Card {
     width: 900
     height: 112
     radius: 40
+    color: Theme.glassStrong
 
     Row {
         id: current

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "frostprovider.h"
 #include "iconprovider.h"
 #include "signalwatcher.h"
 
@@ -25,6 +26,7 @@ int main(int argc, char *argv[])
     QQmlApplicationEngine engine;
     // The engine takes ownership of the provider.
     engine.addImageProvider(QStringLiteral("icon"), new IconProvider);
+    engine.addImageProvider(QStringLiteral("frost"), new FrostProvider);
 
     // Development switches (also used to take screenshots on the PC):
     //   ESPRESSO_PAGE=<n>      start on page n

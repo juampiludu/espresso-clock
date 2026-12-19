@@ -1,5 +1,6 @@
 # EspressoClock.Ui: the design system (tokens, fonts, icons) and reusable
-# components. Mostly QML, plus IconProvider (C++), which renders the SVG icons.
+# components. Mostly QML, plus IconProvider (C++), which renders the SVG icons,
+# and FrostProvider (C++), which blurs the photo for the backdrop.
 qt_add_library(espresso_ui STATIC)
 
 set_source_files_properties(Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
@@ -19,6 +20,7 @@ qt_add_qml_module(espresso_ui
     IMPORTS EspressoClock.System
     SOURCES
         iconprovider.h iconprovider.cpp
+        frostprovider.h frostprovider.cpp
         palettes.h palettes.cpp
     QML_FILES
         Theme.qml

@@ -6,10 +6,9 @@
 // its blurred copy. In night mode the photo fades out and only `Theme.base`
 // (black) is left.
 //
-// The blur is an interim trick until the photo pipeline (Stage 4.6) stores a
-// proper pre-blurred copy: the photo is decoded at 48x28 pixels and the GPU
-// stretches that tiny texture over the screen with bilinear filtering. It
-// costs one small texture and one extra quad, and nothing is blurred live.
+// The blurred copy comes from FrostProvider (C++): a strong Gaussian blur,
+// computed once per photo on Qt's image loading thread, so the GPU only
+// draws a ready-made texture and nothing is blurred live.
 // Each layer turns invisible once its opacity reaches 0, so a hidden layer
 // costs no GPU work.
 import QtQuick
@@ -42,10 +41,9 @@ Rectangle {
         Image {
             id: blurred
             anchors.fill: parent
-            source: Wallpaper.available ? Wallpaper.source : ""
-            sourceSize: Qt.size(48, 28)
-            fillMode: Image.PreserveAspectCrop
-            smooth: true
+            source: Wallpaper.available ? "image://frost/" + encodeURIComponent(Wallpaper.path) : ""
+            // The provider crops to this size itself.
+            sourceSize: Qt.size(1024, 600)
             asynchronous: true
             visible: backdrop.sharpness < 1
         }

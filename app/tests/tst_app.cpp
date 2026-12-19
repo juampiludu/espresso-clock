@@ -3,6 +3,7 @@
 // Integration tests: the real Main.qml in an offscreen window, driven with
 // synthetic touches. They check the gestures that unit tests cannot see:
 // which touches change the page and which pull the quick panel down.
+#include "frostprovider.h"
 #include "iconprovider.h"
 
 #include <QPointingDevice>
@@ -42,6 +43,7 @@ private slots:
         m_touch = QTest::createTouchDevice();
         m_engine = new QQmlApplicationEngine;
         m_engine->addImageProvider(QStringLiteral("icon"), new IconProvider);
+        m_engine->addImageProvider(QStringLiteral("frost"), new FrostProvider);
         m_engine->loadFromModule("EspressoClock", "Main");
         QVERIFY(!m_engine->rootObjects().isEmpty());
         m_window = qobject_cast<QQuickWindow *>(m_engine->rootObjects().constFirst());
