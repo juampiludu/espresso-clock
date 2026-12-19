@@ -181,6 +181,9 @@ private slots:
 
     void orientationAxis()
     {
+        const Orientation::Axis ym = Orientation::parseAxis(QStringLiteral("y-"));
+        QCOMPARE(ym.index, 1); // the device's landscape axis
+        QCOMPARE(ym.upSign, -1);
         const Orientation::Axis xm = Orientation::parseAxis(QStringLiteral("x-"));
         QCOMPARE(xm.index, 0);
         QCOMPARE(xm.upSign, -1);
@@ -197,13 +200,13 @@ private slots:
         QTest::addColumn<double>("y");
         QTest::addColumn<double>("z");
         QTest::addColumn<int>("expected");
-        // Axis "x-": standing normally, gravity points along -x.
-        QTest::newRow("standing normally") << -9.6 << 0.4 << -1.0 << int(Orientation::Normal);
-        QTest::newRow("upside down") << 9.5 << -0.3 << -1.2 << int(Orientation::UpsideDown);
+        // The device's axis, "y-": standing normally, gravity points along -y.
+        QTest::newRow("standing normally") << 0.4 << -9.6 << -1.0 << int(Orientation::Normal);
+        QTest::newRow("upside down") << -0.3 << 9.5 << -1.2 << int(Orientation::UpsideDown);
         QTest::newRow("flat on a table") << 0.1 << 0.1 << -9.6 << int(Orientation::Indeterminate);
-        QTest::newRow("portrait") << 0.5 << 9.7 << 0.4 << int(Orientation::Indeterminate);
-        QTest::newRow("tilted 45 degrees") << -5.0 << 0.2 << -6.9 << int(Orientation::Indeterminate);
-        QTest::newRow("leaning back but standing") << -8.0 << 0.5 << -5.5 << int(Orientation::Normal);
+        QTest::newRow("portrait (x axis)") << 9.7 << 0.5 << 0.4 << int(Orientation::Indeterminate);
+        QTest::newRow("tilted 45 degrees") << 0.2 << -5.0 << -6.9 << int(Orientation::Indeterminate);
+        QTest::newRow("leaning back but standing") << 0.5 << -8.0 << -5.5 << int(Orientation::Normal);
     }
     void orientationClassify()
     {
@@ -211,7 +214,7 @@ private slots:
         QFETCH(double, y);
         QFETCH(double, z);
         QFETCH(int, expected);
-        const Orientation::Axis axis = Orientation::parseAxis(QStringLiteral("x-"));
+        const Orientation::Axis axis = Orientation::parseAxis(QStringLiteral("y-"));
         QCOMPARE(int(Orientation::classify(x, y, z, axis)), expected);
     }
 

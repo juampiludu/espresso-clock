@@ -12,9 +12,10 @@ constexpr int kStableSamples = 2;
 // The landscape axis must carry at least this much of gravity (~37°) and
 // clearly dominate the other horizontal axis.
 constexpr double kMinG = 6.0;
-// Calibrated on the device: which axis points down when the clock stands the
-// normal way up. Override with ESPRESSO_ORIENTATION_AXIS for calibration.
-constexpr char kDefaultAxis[] = "x-";
+// Calibrated on the device (user, 2026-12-18): in landscape the Y axis carries
+// gravity, pointing down (-y) when the clock stands the normal way up; X is the
+// portrait axis. Override with ESPRESSO_ORIENTATION_AXIS for calibration.
+constexpr char kDefaultAxis[] = "y-";
 } // namespace
 
 Orientation::Orientation(QObject *parent) : QObject(parent)

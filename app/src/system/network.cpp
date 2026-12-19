@@ -8,6 +8,7 @@
 #include <QDBusReply>
 #include <QDBusVariant>
 #include <QNetworkInterface>
+#include <QtConcurrent/QtConcurrentRun>
 
 namespace {
 constexpr int kRefreshMs = 30000;
@@ -36,18 +37,15 @@ QList<QDBusObjectPath> objectPaths(const QVariant &value)
     return value.value<QList<QDBusObjectPath>>();
 }
 
-// First non-loopback IPv4 address of an interface that is up.
-QString ipv4Address()
+// IPv4 address of a network interface by name (e.g. "wlan0"). Looking it up
+// by the active device's interface matters here: the tablet also has usb0
+// (172.16.42.1), which is up but is not the WiFi.
+QString ipv4Address(const QString &interfaceName)
 {
-    const auto interfaces = QNetworkInterface::allInterfaces();
-    for (const QNetworkInterface &iface : interfaces) {
-        const auto flags = iface.flags();
-        if (!(flags & QNetworkInterface::IsUp) || (flags & QNetworkInterface::IsLoopBack))
-            continue;
-        for (const QNetworkAddressEntry &entry : iface.addressEntries())
-            if (entry.ip().protocol() == QAbstractSocket::IPv4Protocol)
-                return entry.ip().toString();
-    }
+    const QNetworkInterface iface = QNetworkInterface::interfaceFromName(interfaceName);
+    for (const QNetworkAddressEntry &entry : iface.addressEntries())
+        if (entry.ip().protocol() == QAbstractSocket::IPv4Protocol)
+            return entry.ip().toString();
     return {};
 }
 } // namespace
@@ -58,6 +56,13 @@ Network::Network(QObject *parent) : QObject(parent)
     if (bus.isConnected())
         bus.connect(kService, kRoot, kService, QStringLiteral("StateChanged"), this,
                     SLOT(onStateChanged(uint)));
+    connect(&m_watcher, &QFutureWatcher<Snapshot>::finished, this, [this] {
+        apply(m_watcher.result());
+        if (m_refreshAgain) { // something changed while we were querying
+            m_refreshAgain = false;
+            refresh();
+        }
+    });
     m_timer.setInterval(kRefreshMs);
     connect(&m_timer, &QTimer::timeout, this, &Network::refresh);
     m_timer.start();
@@ -71,43 +76,57 @@ void Network::onStateChanged(uint)
 
 void Network::refresh()
 {
-    const QVariant state = nmProperty(kRoot, kService, QStringLiteral("State"));
-    const bool available = state.isValid();
-    const bool connected = available && isConnectedState(state.toUInt());
-    QString ssid;
-    int strength = 0;
-
-    if (connected) {
-        // PrimaryConnection -> its devices -> the WiFi device's access point.
-        const QDBusObjectPath active = objectPath(nmProperty(kRoot, kService, QStringLiteral("PrimaryConnection")));
-        const QString activeIface = kService + QStringLiteral(".Connection.Active");
-        const auto devices = objectPaths(nmProperty(active.path(), activeIface, QStringLiteral("Devices")));
-        if (!devices.isEmpty()) {
-            const QDBusObjectPath ap = objectPath(nmProperty(
-                devices.constFirst().path(), kService + QStringLiteral(".Device.Wireless"),
-                QStringLiteral("ActiveAccessPoint")));
-            if (!ap.path().isEmpty() && ap.path() != QLatin1String("/")) {
-                const QString apIface = kService + QStringLiteral(".AccessPoint");
-                ssid = QString::fromUtf8(nmProperty(ap.path(), apIface, QStringLiteral("Ssid")).toByteArray());
-                strength = nmProperty(ap.path(), apIface, QStringLiteral("Strength")).toInt();
-            }
-        }
-        if (ssid.isEmpty()) // wired, or not a WiFi device: use the connection name
-            ssid = nmProperty(active.path(), activeIface, QStringLiteral("Id")).toString();
-    }
-    const QString address = connected ? ipv4Address() : QString();
-
-    if (available == m_available && connected == m_connected && ssid == m_ssid
-        && barsFor(strength) == barsFor(m_strength) && address == m_address) {
-        m_strength = strength; // finer value, but no visible change: no signal
+    if (m_watcher.isRunning()) {
+        m_refreshAgain = true;
         return;
     }
-    m_available = available;
-    m_connected = connected;
-    m_ssid = ssid;
-    m_strength = strength;
-    m_address = address;
-    emit changed();
+    m_watcher.setFuture(QtConcurrent::run(&Network::query));
+}
+
+Network::Snapshot Network::query()
+{
+    Snapshot s;
+    const QVariant state = nmProperty(kRoot, kService, QStringLiteral("State"));
+    s.available = state.isValid();
+    s.connected = s.available && isConnectedState(state.toUInt());
+    if (!s.connected)
+        return s;
+
+    // PrimaryConnection -> its device -> interface name and, for WiFi, the
+    // access point's name and signal strength.
+    const QDBusObjectPath active = objectPath(nmProperty(kRoot, kService, QStringLiteral("PrimaryConnection")));
+    const QString activeIface = kService + QStringLiteral(".Connection.Active");
+    const auto devices = objectPaths(nmProperty(active.path(), activeIface, QStringLiteral("Devices")));
+    if (!devices.isEmpty()) {
+        const QString device = devices.constFirst().path();
+        const QString interfaceName =
+            nmProperty(device, kService + QStringLiteral(".Device"), QStringLiteral("Interface")).toString();
+        s.address = ipv4Address(interfaceName);
+        const QDBusObjectPath ap = objectPath(nmProperty(
+            device, kService + QStringLiteral(".Device.Wireless"), QStringLiteral("ActiveAccessPoint")));
+        if (!ap.path().isEmpty() && ap.path() != QLatin1String("/")) {
+            const QString apIface = kService + QStringLiteral(".AccessPoint");
+            s.ssid = QString::fromUtf8(nmProperty(ap.path(), apIface, QStringLiteral("Ssid")).toByteArray());
+            s.strength = nmProperty(ap.path(), apIface, QStringLiteral("Strength")).toInt();
+        }
+    }
+    if (s.ssid.isEmpty()) // wired, or not a WiFi device: use the connection name
+        s.ssid = nmProperty(active.path(), activeIface, QStringLiteral("Id")).toString();
+    return s;
+}
+
+void Network::apply(const Snapshot &next)
+{
+    const bool visible = next.available != m_available || next.connected != m_connected
+                         || next.ssid != m_ssid || barsFor(next.strength) != barsFor(m_strength)
+                         || next.address != m_address;
+    m_available = next.available;
+    m_connected = next.connected;
+    m_ssid = next.ssid;
+    m_strength = next.strength;
+    m_address = next.address;
+    if (visible) // a finer strength alone is not worth a redraw
+        emit changed();
 }
 
 int Network::barsFor(int strength)

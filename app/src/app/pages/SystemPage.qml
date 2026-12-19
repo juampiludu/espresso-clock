@@ -156,15 +156,6 @@ Item {
                         text: Backlight.available ? Backlight.level + "/" + Backlight.maximum : "—"
                     }
                 }
-                Label {
-                    text: "ORIENTACIÓN: " + (!Orientation.available ? "SIN SENSOR"
-                          : Orientation.upsideDown ? "INVERTIDA" : "NORMAL")
-                }
-                Label {
-                    visible: Orientation.available
-                    text: Orientation.vector + " m/s²"
-                    font.weight: Font.Normal
-                }
             }
         }
 
@@ -211,8 +202,7 @@ Item {
                 Stat { maxWidth: health.cellWidth; valueSize: Theme.textMd; label: "MEMORIA"; value: SystemInfo.memoryUsedMb + " / " + SystemInfo.memoryTotalMb + " MB" }
                 Stat { maxWidth: health.cellWidth; valueSize: Theme.textMd; label: "ALMACENAMIENTO"; value: SystemInfo.storageUsedGb.toFixed(1) + " / " + SystemInfo.storageTotalGb.toFixed(1) + " GB" }
                 Stat { maxWidth: health.cellWidth; valueSize: Theme.textMd; label: "ENCENDIDA HACE"; value: SystemInfo.uptime }
-                Stat { maxWidth: health.cellWidth; valueSize: Theme.textMd; label: "BATERÍA"; value: Battery.available ? Battery.level + " % · " + Battery.currentMa + " mA" : "—" }
-                Stat { maxWidth: health.cellWidth; valueSize: Theme.textMd; label: "KERNEL"; value: SystemInfo.kernel }
+                Stat { maxWidth: health.cellWidth; valueSize: Theme.textMd; label: "BATERÍA"; value: Battery.available ? Battery.level + " %" : "—" }
             }
         }
 
