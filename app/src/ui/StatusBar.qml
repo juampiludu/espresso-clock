@@ -13,9 +13,8 @@ Item {
     property bool showTime: true
     // The quick panel's grab handle; hidden while the panel is open.
     property bool showHandle: true
-    // Where the weather is from. Fixed until Stage 4.5 reads it from the
-    // weather settings.
-    property string place: "Córdoba"
+    // Where the weather is from (ESPRESSO_WEATHER_PLACE, default Mendiolaza).
+    property string place: Weather.place
 
     height: 36
 

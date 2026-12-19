@@ -235,7 +235,7 @@ Item {
                         IconButton {
                             icon: "weather"
                             size: 66
-                            onClicked: Weather.reload()
+                            onClicked: Weather.refresh()
                         }
                         // Touch lock: later.
                         IconButton { icon: "lock"; size: 66; enabled: false }

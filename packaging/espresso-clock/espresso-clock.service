@@ -16,6 +16,8 @@ Environment=QT_QPA_EGLFS_INTEGRATION=eglfs_kms
 Environment=QT_QPA_EGLFS_KMS_CONFIG=/etc/espresso-clock/eglfs.json
 Environment=QT_QPA_EGLFS_HIDECURSOR=1
 EnvironmentFile=-/etc/espresso-clock/env
+# /var/cache/espresso-clock, for the weather cache (Open-Meteo's last answer).
+CacheDirectory=espresso-clock
 ExecStart=/usr/bin/espresso-clock
 Restart=on-failure
 RestartSec=3

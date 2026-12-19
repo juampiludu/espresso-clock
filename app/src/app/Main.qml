@@ -64,6 +64,14 @@ Window {
         value: pager.currentIndex === 3 || panel.isOpen || root.appId === "sistema"
     }
 
+    // NetworkManager says when WiFi comes back: the weather retries at once
+    // instead of waiting for its backoff timer.
+    Binding {
+        target: Weather
+        property: "online"
+        value: Network.connected
+    }
+
     // Everything on screen lives in this item, so the whole UI can turn
     // upside down when the tablet does (Orientation, from the accelerometer).
     // Touch follows automatically: QML maps input through item transforms.

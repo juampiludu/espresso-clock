@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //
 // The glass weather widget of the clock page: today in an accent circle, the
-// temperature and condition, then the next days. Tapping it opens Clima.
+// temperature and condition (or how old the data is, when stale), then the
+// next days. Tapping it opens Clima.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -54,11 +55,23 @@ Card {
                 font.pixelSize: Theme.textMd
                 font.weight: Font.DemiBold
             }
-            Text {
-                text: "Máx " + Weather.high + "° · Mín " + Weather.low + "°"
-                color: Theme.inkSoft
-                font.family: Theme.fontFamily
-                font.pixelSize: 14
+            // Stale data says so instead (max and min stay in "Hoy").
+            Row {
+                spacing: 5
+                Icon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: Weather.stale
+                    name: "cloud-off"
+                    size: 15
+                    color: Theme.inkSoft
+                }
+                Text {
+                    text: Weather.stale ? Weather.staleLabel
+                                        : "Máx " + Weather.high + "° · Mín " + Weather.low + "°"
+                    color: Theme.inkSoft
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 14
+                }
             }
         }
     }
@@ -74,13 +87,15 @@ Card {
 
     Row {
         id: days
+        // Five days here; the Clima tab shows six.
+        readonly property var shown: Weather.forecast.slice(0, 5)
         readonly property real columnWidth:
-            (card.width - 28 - divider.x - 1 - 20) / Math.max(Weather.forecast.length, 1)
+            (card.width - 28 - divider.x - 1 - 20) / Math.max(days.shown.length, 1)
         x: divider.x + 1 + 20
         anchors.verticalCenter: parent.verticalCenter
 
         Repeater {
-            model: Weather.forecast
+            model: days.shown
             Column {
                 id: day
                 required property var modelData

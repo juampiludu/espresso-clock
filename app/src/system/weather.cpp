@@ -1,78 +1,187 @@
 // SPDX-License-Identifier: MIT
 #include "weather.h"
 
+#include "weatherfetcher.h"
+
 #include <QFile>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QVariantMap>
+#include <QFileInfo>
 #include <QtGlobal>
+#include <cmath>
 
 namespace {
-constexpr int kReloadMs = 5 * 60 * 1000;
-constexpr int kForecastDays = 5;
+constexpr int kTickMs = 60 * 1000;
+constexpr qint64 kStaleSecs = 60 * 60;
+constexpr int kForecastDays = 6;
+constexpr int kHourlySlots = 12;
+// A cache farther than this from the configured place is from another place.
+constexpr double kSamePlaceDegrees = 0.1;
+
+// Mendiolaza, Córdoba, Argentina (Open-Meteo geocoding).
+constexpr double kDefaultLatitude = -31.2641;
+constexpr double kDefaultLongitude = -64.3091;
+
+double envDouble(const char *name, double fallback)
+{
+    bool ok = false;
+    const double value = qEnvironmentVariable(name).toDouble(&ok);
+    return ok ? value : fallback;
+}
 } // namespace
 
 Weather::Weather(QObject *parent)
     : QObject(parent),
+      m_place(qEnvironmentVariable("ESPRESSO_WEATHER_PLACE", QStringLiteral("Mendiolaza"))),
       m_path(qEnvironmentVariable("ESPRESSO_WEATHER_FILE",
-                                  QStringLiteral("/var/cache/espresso-clock/weather.json")))
+                                  QStringLiteral("/var/cache/espresso-clock/weather.json"))),
+      m_fixedNow(QDateTime::fromString(qEnvironmentVariable("ESPRESSO_FIXED_TIME"), Qt::ISODate))
 {
-    m_timer.setInterval(kReloadMs);
-    connect(&m_timer, &QTimer::timeout, this, &Weather::reload);
-    m_timer.start();
-    reload();
+    loadCache();
+
+    const QString url = qEnvironmentVariable("ESPRESSO_WEATHER_URL",
+                                             QStringLiteral("https://api.open-meteo.com/v1/forecast"));
+    if (url != QLatin1String("off")) {
+        WeatherFetcher::Config config;
+        config.endpoint = QUrl(url);
+        config.latitude = envDouble("ESPRESSO_WEATHER_LAT", kDefaultLatitude);
+        config.longitude = envDouble("ESPRESSO_WEATHER_LON", kDefaultLongitude);
+        config.cachePath = m_path;
+        m_fetcher = new WeatherFetcher(config, this);
+        connect(m_fetcher, &WeatherFetcher::fetched, this,
+                [this](const OpenMeteo::Forecast &forecast, const QDateTime &at) {
+                    m_forecast = forecast;
+                    m_fetchedAt = at;
+                    updateView();
+                });
+        // The place changed since the cache was written: fetch at once.
+        const bool samePlace = qAbs(m_forecast.latitude - config.latitude) < kSamePlaceDegrees
+            && qAbs(m_forecast.longitude - config.longitude) < kSamePlaceDegrees;
+        m_fetcher->start(m_forecast.valid && samePlace ? m_fetchedAt : QDateTime());
+    }
+
+    m_tick.setInterval(kTickMs);
+    connect(&m_tick, &QTimer::timeout, this, &Weather::updateView);
+    if (!m_fixedNow.isValid())
+        m_tick.start();
+    updateView();
 }
 
-void Weather::reload()
+Weather::~Weather() = default;
+
+void Weather::setOnline(bool online)
+{
+    if (online == m_online)
+        return;
+    m_online = online;
+    if (m_fetcher)
+        m_fetcher->setOnline(online);
+    emit onlineChanged();
+    if (stale())
+        emit changed(); // staleLabel depends on it
+
+}
+
+void Weather::refresh()
+{
+    if (m_fetcher) {
+        m_fetcher->fetchNow();
+        return;
+    }
+    loadCache();
+    updateView();
+}
+
+QDateTime Weather::now() const
+{
+    return m_fixedNow.isValid() ? m_fixedNow : QDateTime::currentDateTime();
+}
+
+void Weather::loadCache()
 {
     QFile file(m_path);
     if (!file.open(QIODevice::ReadOnly))
         return; // keep whatever we had
-    const QByteArray raw = file.readAll();
-    if (raw == m_raw)
-        return; // nothing new: no signal, no redraw
-    const Snapshot next = parse(raw);
-    if (!next.valid)
+    const OpenMeteo::Forecast forecast = OpenMeteo::parse(file.readAll());
+    if (!forecast.valid)
         return;
-    m_raw = raw;
-    m_snapshot = next;
+    m_forecast = forecast;
+    // Written right after each fetch, so its mtime is the fetch time.
+    m_fetchedAt = QFileInfo(file).lastModified();
+}
+
+void Weather::updateView()
+{
+    QVariantMap next = buildView(m_forecast, m_fetchedAt, now());
+    if (next == m_view)
+        return; // nothing visible changed: no signal, no redraw
+    m_view = std::move(next);
     emit changed();
 }
 
-Weather::Snapshot Weather::parse(const QByteArray &json)
+QVariantMap Weather::buildView(const OpenMeteo::Forecast &f, const QDateTime &fetchedAt,
+                               const QDateTime &now)
 {
-    Snapshot s;
-    const QJsonObject root = QJsonDocument::fromJson(json).object();
-    const QJsonObject current = root.value(QStringLiteral("current")).toObject();
-    const QJsonObject daily = root.value(QStringLiteral("daily")).toObject();
-    if (current.isEmpty() || daily.isEmpty())
-        return s;
-
-    // Open-Meteo returns local times without an offset ("2026-12-18T19:45")
-    // when a timezone is requested.
-    s.time = QDateTime::fromString(current.value(QStringLiteral("time")).toString(), Qt::ISODate);
-    s.temperature = current.value(QStringLiteral("temperature_2m")).toDouble();
-    s.feelsLike = current.value(QStringLiteral("apparent_temperature")).toDouble(s.temperature);
-    s.code = current.value(QStringLiteral("weather_code")).toInt(-1);
-    s.isDay = current.value(QStringLiteral("is_day")).toInt(1) != 0;
-
-    const QJsonArray dates = daily.value(QStringLiteral("time")).toArray();
-    const QJsonArray codes = daily.value(QStringLiteral("weather_code")).toArray();
-    const QJsonArray highs = daily.value(QStringLiteral("temperature_2m_max")).toArray();
-    const QJsonArray lows = daily.value(QStringLiteral("temperature_2m_min")).toArray();
-    const qsizetype n = qMin(qMin(dates.size(), codes.size()), qMin(highs.size(), lows.size()));
-    for (qsizetype i = 0; i < n; ++i) {
-        Day day;
-        day.date = QDate::fromString(dates.at(i).toString(), Qt::ISODate);
-        day.code = codes.at(i).toInt(-1);
-        day.high = highs.at(i).toDouble();
-        day.low = lows.at(i).toDouble();
-        if (day.date.isValid())
-            s.days.append(day);
+    using namespace OpenMeteo;
+    QVariantMap v;
+    v.insert(QStringLiteral("updated"), fetchedAt);
+    const QDate today = localDate(f, now);
+    const int first = dayIndex(f, today);
+    if (!covers(f, now) || first < 0) {
+        v.insert(QStringLiteral("available"), false);
+        return v;
     }
-    s.valid = s.time.isValid() && s.code >= 0 && !s.days.isEmpty();
-    return s;
+
+    const Conditions c = conditionsAt(f, now);
+    const Condition described = describe(c.code, c.isDay);
+    const Day &day = f.days.at(first);
+    v.insert(QStringLiteral("available"), true);
+    v.insert(QStringLiteral("temperature"), qRound(c.temperature));
+    v.insert(QStringLiteral("feelsLike"), qRound(c.feelsLike));
+    v.insert(QStringLiteral("condition"), described.label);
+    v.insert(QStringLiteral("icon"), described.icon);
+    v.insert(QStringLiteral("high"), qRound(day.high));
+    v.insert(QStringLiteral("low"), qRound(day.low));
+    v.insert(QStringLiteral("humidity"), qRound(c.humidity));
+    v.insert(QStringLiteral("dewPoint"), qRound(c.dewPoint));
+    v.insert(QStringLiteral("windSpeed"), qRound(c.windSpeed));
+    v.insert(QStringLiteral("windFrom"), windLabel(c.windDirection, c.windSpeed));
+    v.insert(QStringLiteral("uvIndex"), qRound(day.uvMax));
+    v.insert(QStringLiteral("uvLabel"), uvLevel(day.uvMax));
+    v.insert(QStringLiteral("sunrise"), day.sunrise.toString(QStringLiteral("HH:mm")));
+    v.insert(QStringLiteral("sunset"), day.sunset.toString(QStringLiteral("HH:mm")));
+    v.insert(QStringLiteral("rain"), formatRain(rainNext24h(f, now)));
+    v.insert(QStringLiteral("pressure"), qRound(c.pressure));
+    v.insert(QStringLiteral("pressureTrend"), trendLabel(pressureChange3h(f, now)));
+
+    QVariantList days;
+    for (int i = first; i < f.days.size() && days.size() < kForecastDays; ++i) {
+        const Day &d = f.days.at(i);
+        days.append(QVariantMap{
+            {QStringLiteral("label"), dayLabel(d.date, today)},
+            {QStringLiteral("icon"), describe(d.code, true).icon},
+            {QStringLiteral("high"), qRound(d.high)},
+            {QStringLiteral("low"), qRound(d.low)},
+            {QStringLiteral("rainChance"), d.rainChance},
+        });
+    }
+    v.insert(QStringLiteral("forecast"), days);
+
+    QVariantList hours;
+    for (const Hour &h : hoursAfter(f, now, kHourlySlots)) {
+        hours.append(QVariantMap{
+            {QStringLiteral("label"), h.time.toString(QStringLiteral("HH"))},
+            {QStringLiteral("icon"), describe(h.code, h.isDay).icon},
+            {QStringLiteral("temperature"), qRound(h.temperature)},
+            {QStringLiteral("rainChance"), h.rainChance},
+        });
+    }
+    v.insert(QStringLiteral("hourly"), hours);
+
+    // A fetch time in the future (the clock jumped back) counts as fresh.
+    const qint64 age = fetchedAt.isValid() ? fetchedAt.secsTo(now) : -1;
+    const bool stale = !fetchedAt.isValid() || age > kStaleSecs;
+    v.insert(QStringLiteral("stale"), stale);
+    v.insert(QStringLiteral("age"), stale && age >= 0 ? ageLabel(age) : QString());
+    return v;
 }
 
 Weather::Condition Weather::describe(int code, bool isDay)
@@ -110,48 +219,60 @@ QString Weather::dayLabel(const QDate &date, const QDate &today)
     return QString::fromUtf8(kNames[date.dayOfWeek() - 1]);
 }
 
-int Weather::todayIndex() const
+QString Weather::windLabel(double degrees, double speed)
 {
-    const QDate today = QDate::currentDate();
-    for (qsizetype i = 0; i < m_snapshot.days.size(); ++i)
-        if (m_snapshot.days.at(i).date >= today)
-            return int(i);
-    return 0; // stale file: show what we have
+    if (speed < 2)
+        return QStringLiteral("Calma");
+    // Eight sectors of 45°, centered on north, northeast, ...
+    static const char *const kFrom[] = {"Del norte", "Del noreste", "Del este", "Del sureste",
+                                        "Del sur", "Del suroeste", "Del oeste", "Del noroeste"};
+    const int sector = int(std::lround(std::fmod(std::fmod(degrees, 360) + 360, 360) / 45)) % 8;
+    return QString::fromUtf8(kFrom[sector]);
 }
 
-QString Weather::condition() const
+QString Weather::uvLevel(double index)
 {
-    return describe(m_snapshot.code, m_snapshot.isDay).label;
+    // World Health Organization categories, on the rounded index.
+    const long uv = std::lround(index);
+    if (uv <= 2) return QStringLiteral("Bajo");
+    if (uv <= 5) return QStringLiteral("Moderado");
+    if (uv <= 7) return QStringLiteral("Alto");
+    if (uv <= 10) return QStringLiteral("Muy alto");
+    return QStringLiteral("Extremo");
 }
 
-QString Weather::icon() const
+QString Weather::trendLabel(std::optional<double> change3h)
 {
-    return describe(m_snapshot.code, m_snapshot.isDay).icon;
+    // Forecasters call a change of 1 hPa or more in three hours a trend.
+    if (!change3h)
+        return QString();
+    if (*change3h >= 1.0) return QStringLiteral("Subiendo");
+    if (*change3h <= -1.0) return QStringLiteral("Bajando");
+    return QStringLiteral("Estable");
 }
 
-int Weather::high() const
+QString Weather::ageLabel(qint64 seconds)
 {
-    return m_snapshot.valid ? qRound(m_snapshot.days.at(todayIndex()).high) : 0;
+    const qint64 minutes = qMax<qint64>(1, seconds / 60);
+    if (minutes < 60)
+        return QStringLiteral("hace %1 min").arg(minutes);
+    const qint64 hours = minutes / 60;
+    if (hours < 48)
+        return QStringLiteral("hace %1 h").arg(hours);
+    return QStringLiteral("hace %1 días").arg(hours / 24);
 }
 
-int Weather::low() const
+QString Weather::formatRain(double mm)
 {
-    return m_snapshot.valid ? qRound(m_snapshot.days.at(todayIndex()).low) : 0;
+    // Spanish decimal comma; one decimal below 10 mm, where it matters.
+    const double tenths = std::round(mm * 10) / 10;
+    if (tenths >= 10 || tenths == std::floor(tenths))
+        return QStringLiteral("%1 mm").arg(qRound(tenths));
+    return QStringLiteral("%1 mm").arg(QString::number(tenths, 'f', 1).replace(u'.', u','));
 }
 
-QVariantList Weather::forecast() const
+QString Weather::staleLabel(bool online, const QString &age)
 {
-    QVariantList list;
-    const QDate today = QDate::currentDate();
-    const int first = todayIndex();
-    for (int i = first; i < m_snapshot.days.size() && list.size() < kForecastDays; ++i) {
-        const Day &day = m_snapshot.days.at(i);
-        list.append(QVariantMap{
-            {QStringLiteral("label"), dayLabel(day.date, today)},
-            {QStringLiteral("icon"), describe(day.code, true).icon},
-            {QStringLiteral("high"), qRound(day.high)},
-            {QStringLiteral("low"), qRound(day.low)},
-        });
-    }
-    return list;
+    const QString what = online ? QStringLiteral("Sin actualizar") : QStringLiteral("Sin conexión");
+    return age.isEmpty() ? what : what + QStringLiteral(" · ") + age;
 }

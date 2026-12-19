@@ -9,6 +9,8 @@ qt_add_qml_module(espresso_system
         clock.h clock.cpp
         battery.h battery.cpp
         weather.h weather.cpp
+        openmeteo.h openmeteo.cpp
+        weatherfetcher.h weatherfetcher.cpp
         wallpaper.h wallpaper.cpp
         colorscience.h colorscience.cpp
         backlight.h backlight.cpp

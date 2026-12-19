@@ -6,7 +6,7 @@ qt_add_library(espresso_ui STATIC)
 set_source_files_properties(Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 set(ICONS
-    apps arrow-left battery bolt calendar chevron-left chevron-right clock cloud
+    apps arrow-left battery bolt calendar chevron-left chevron-right clock cloud cloud-off
     drop edit fog gauge image info keyboard lock moon more pin power rain restart
     rotate saver settings snow storm sun sunrise terminal umbrella weather wifi
     wifi-off wind

@@ -13,10 +13,13 @@ cmake -S "$repo/app" -B "$build" -G Ninja \
 	-DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
 	-DQT_QML_GENERATE_QMLLS_INI=ON
 cmake --build "$build"
-# Work on a copy of the fake sysfs: the app writes to it (brightness).
+# Work on copies: the app writes to the fake sysfs (brightness) and to the
+# weather cache (it fetches the real weather from Open-Meteo; the sample only
+# shows until the first fetch).
 rm -rf "$repo/build/dev-sysfs"
 cp -r "$here/sysfs" "$repo/build/dev-sysfs"
+[ -f "$repo/build/dev-weather.json" ] || cp "$here/open-meteo-sample.json" "$repo/build/dev-weather.json"
 ESPRESSO_SYSFS_ROOT="$repo/build/dev-sysfs" \
-ESPRESSO_WEATHER_FILE="${ESPRESSO_WEATHER_FILE:-$here/open-meteo-sample.json}" \
+ESPRESSO_WEATHER_FILE="${ESPRESSO_WEATHER_FILE:-$repo/build/dev-weather.json}" \
 ESPRESSO_DRY_POWER=1 \
 	exec "$build/src/app/espresso-clock"

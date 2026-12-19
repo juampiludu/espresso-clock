@@ -7,15 +7,23 @@
 #include "network.h"
 #include "orientation.h"
 #include "systeminfo.h"
+#include "openmeteo.h"
 #include "weather.h"
+#include "weatherfetcher.h"
 
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
 #include <QPainter>
+#include <QSignalSpy>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTimeZone>
+#include <QUrlQuery>
 #include <QTemporaryDir>
 #include <QTest>
+#include <memory>
 
 namespace {
 // Writes a sysfs-like attribute file, creating its directories.
@@ -27,6 +35,52 @@ void writeAttribute(const QString &root, const QString &relative, const QByteArr
     QVERIFY(file.open(QIODevice::WriteOnly));
     file.write(value + '\n');
 }
+QByteArray sampleJson()
+{
+    QFile file(QFINDTESTDATA("../dev/open-meteo-sample.json"));
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
+OpenMeteo::Forecast sample()
+{
+    return OpenMeteo::parse(sampleJson());
+}
+
+// A wall time in Mendiolaza (UTC-3), as the sample's times are.
+QDateTime at(const char *iso)
+{
+    const QDateTime wall = QDateTime::fromString(QLatin1StringView(iso), Qt::ISODate);
+    return QDateTime(wall.date(), wall.time(), QTimeZone::fromSecondsAheadOfUtc(-3 * 3600));
+}
+
+// Answers every HTTP request with 'status' and 'body', then closes.
+class FakeServer : public QTcpServer
+{
+public:
+    int status = 200;
+    QByteArray body;
+    QByteArray lastRequest;
+
+protected:
+    void incomingConnection(qintptr handle) override
+    {
+        auto *socket = new QTcpSocket(this);
+        socket->setSocketDescriptor(handle);
+        auto buffer = std::make_shared<QByteArray>();
+        connect(socket, &QTcpSocket::readyRead, socket, [this, socket, buffer] {
+            *buffer += socket->readAll();
+            if (!buffer->contains("\r\n\r\n"))
+                return;
+            lastRequest = *buffer;
+            buffer->clear();
+            socket->write("HTTP/1.1 " + QByteArray::number(status) + " X\r\nContent-Type: "
+                          "application/json\r\nConnection: close\r\nContent-Length: "
+                          + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+            socket->disconnectFromHost();
+        });
+        connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+    }
+};
 } // namespace
 
 class TestSystem : public QObject
@@ -160,30 +214,154 @@ private slots:
         QVERIFY(!Battery::read(root.path()).valid);
         QVERIFY(!Battery::read(root.path() + "/does-not-exist").valid);
     }
-    // A real Open-Meteo response, saved in app/dev (2026-12-18, Córdoba).
+    // A real Open-Meteo response for Mendiolaza, saved in app/dev
+    // (fetched 2026-12-19 at 12:05, UTC-3), with exactly the fields
+    // OpenMeteo::requestUrl asks for.
     void parseOpenMeteo()
     {
-        QFile file(QFINDTESTDATA("../dev/open-meteo-sample.json"));
-        QVERIFY(file.open(QIODevice::ReadOnly));
-        const Weather::Snapshot s = Weather::parse(file.readAll());
-        QVERIFY(s.valid);
-        QCOMPARE(s.time, QDateTime(QDate(2026, 12, 18), QTime(19, 45)));
-        QCOMPARE(s.temperature, 24.5);
-        QCOMPARE(s.feelsLike, 27.2);
-        QCOMPARE(s.code, 2);
-        QVERIFY(s.isDay);
-        QCOMPARE(s.days.size(), 6);
-        QCOMPARE(s.days.first().date, QDate(2026, 12, 18));
-        QCOMPARE(s.days.first().code, 80);
-        QCOMPARE(s.days.first().high, 25.9);
-        QCOMPARE(s.days.first().low, 19.7);
+        const OpenMeteo::Forecast f = sample();
+        QVERIFY(f.valid);
+        QCOMPARE(f.utcOffset, -3 * 3600);
+        QCOMPARE(f.current.time, at("2026-12-19T12:00"));
+        QCOMPARE(f.current.time, QDateTime(QDate(2026, 12, 19), QTime(15, 0), QTimeZone::UTC));
+        QCOMPARE(f.current.temperature, 26.6);
+        QCOMPARE(f.current.feelsLike, 28.8);
+        QCOMPARE(f.current.code, 3);
+        QVERIFY(f.current.isDay);
+        QCOMPARE(f.current.humidity, 53.0);
+        QCOMPARE(f.current.dewPoint, 16.3);
+        QCOMPARE(f.current.windSpeed, 10.9);
+        QCOMPARE(f.current.windDirection, 68.0);
+        QCOMPARE(f.current.pressure, 1010.8);
+        // 3 past hours plus 168 ahead.
+        QCOMPARE(f.hours.size(), 171);
+        QCOMPARE(f.hours.first().time, at("2026-12-19T09:00"));
+        QCOMPARE(f.hours.last().time, at("2026-12-26T11:00"));
+        QCOMPARE(f.days.size(), 7);
+        const OpenMeteo::Day &today = f.days.first();
+        QCOMPARE(today.date, QDate(2026, 12, 19));
+        QCOMPARE(today.code, 3);
+        QCOMPARE(today.high, 27.8);
+        QCOMPARE(today.low, 15.9);
+        QCOMPARE(today.rainChance, 29);
+        QCOMPARE(today.uvMax, 8.55);
+        QCOMPARE(today.sunrise, at("2026-12-19T06:08"));
+        QCOMPARE(today.sunset, at("2026-12-19T20:19"));
     }
 
     void parseRejectsGarbage()
     {
-        QVERIFY(!Weather::parse("").valid);
-        QVERIFY(!Weather::parse("not json").valid);
-        QVERIFY(!Weather::parse(R"({"current": {"temperature_2m": 20}})").valid);
+        QVERIFY(!OpenMeteo::parse("").valid);
+        QVERIFY(!OpenMeteo::parse("not json").valid);
+        QVERIFY(!OpenMeteo::parse(R"({"current": {"temperature_2m": 20}})").valid);
+    }
+
+    void requestUrlAsksForEverything()
+    {
+        const QUrl url = OpenMeteo::requestUrl(QUrl("https://api.open-meteo.com/v1/forecast"),
+                                               -31.2641, -64.3091);
+        const QUrlQuery query(url);
+        QCOMPARE(url.path(), QStringLiteral("/v1/forecast"));
+        QCOMPARE(query.queryItemValue("latitude"), QStringLiteral("-31.2641"));
+        QCOMPARE(query.queryItemValue("longitude"), QStringLiteral("-64.3091"));
+        QCOMPARE(query.queryItemValue("forecast_hours"), QStringLiteral("168"));
+        QVERIFY(query.queryItemValue("hourly").contains("precipitation_probability"));
+        QVERIFY(query.queryItemValue("daily").contains("uv_index_max"));
+    }
+
+    // Fresh: the current block. Hours later (offline): the hourly slot.
+    void conditionsAt()
+    {
+        const OpenMeteo::Forecast f = sample();
+        QCOMPARE(OpenMeteo::conditionsAt(f, at("2026-12-19T12:20")).feelsLike, 28.8);
+        const OpenMeteo::Conditions later = OpenMeteo::conditionsAt(f, at("2026-12-21T12:30"));
+        QCOMPARE(later.time, at("2026-12-21T12:00"));
+        QCOMPARE(later.pressure, 1006.6);
+    }
+
+    void forecastHorizon()
+    {
+        const OpenMeteo::Forecast f = sample();
+        QVERIFY(OpenMeteo::covers(f, at("2026-12-26T11:30")));
+        QVERIFY(!OpenMeteo::covers(f, at("2026-12-26T12:30")));
+        QCOMPARE(OpenMeteo::dayIndex(f, QDate(2026, 12, 19)), 0);
+        QCOMPARE(OpenMeteo::dayIndex(f, QDate(2026, 12, 21)), 2);
+        QCOMPARE(OpenMeteo::dayIndex(f, QDate(2027, 1, 1)), -1);
+        // 01:30 UTC on the 20th is still the 19th in Mendiolaza.
+        QCOMPARE(OpenMeteo::localDate(f, QDateTime(QDate(2026, 12, 20), QTime(1, 30), QTimeZone::UTC)),
+                 QDate(2026, 12, 19));
+    }
+
+    void hoursRainAndPressure()
+    {
+        const OpenMeteo::Forecast f = sample();
+        const QList<OpenMeteo::Hour> next = OpenMeteo::hoursAfter(f, at("2026-12-19T12:20"), 12);
+        QCOMPARE(next.size(), 12);
+        QCOMPARE(next.first().time, at("2026-12-19T13:00"));
+        QCOMPARE(next.last().time, at("2026-12-20T00:00"));
+        QVERIFY(qAbs(OpenMeteo::rainNext24h(f, at("2026-12-21T12:00")) - 3.6) < 1e-6);
+        QCOMPARE(OpenMeteo::rainNext24h(f, at("2026-12-19T12:20")), 0.0);
+        const std::optional<double> falling = OpenMeteo::pressureChange3h(f, at("2026-12-21T12:00"));
+        QVERIFY(falling);
+        QVERIFY(qAbs(*falling + 2.6) < 1e-6);
+        // 07:00 is before the first slot: no trend.
+        QVERIFY(!OpenMeteo::pressureChange3h(f, at("2026-12-19T10:00")));
+    }
+
+    void viewWhenFresh()
+    {
+        const QVariantMap v =
+            Weather::buildView(sample(), at("2026-12-19T12:05"), at("2026-12-19T12:20"));
+        QCOMPARE(v["available"].toBool(), true);
+        QCOMPARE(v["temperature"].toInt(), 27);
+        QCOMPARE(v["feelsLike"].toInt(), 29);
+        QCOMPARE(v["condition"].toString(), QStringLiteral("Nublado"));
+        QCOMPARE(v["high"].toInt(), 28);
+        QCOMPARE(v["low"].toInt(), 16);
+        QCOMPARE(v["humidity"].toInt(), 53);
+        QCOMPARE(v["dewPoint"].toInt(), 16);
+        QCOMPARE(v["windSpeed"].toInt(), 11);
+        QCOMPARE(v["windFrom"].toString(), QStringLiteral("Del este")); // 68°
+        QCOMPARE(v["uvIndex"].toInt(), 9);
+        QCOMPARE(v["uvLabel"].toString(), QStringLiteral("Muy alto"));
+        QCOMPARE(v["sunrise"].toString(), QStringLiteral("06:08"));
+        QCOMPARE(v["sunset"].toString(), QStringLiteral("20:19"));
+        QCOMPARE(v["rain"].toString(), QStringLiteral("0 mm"));
+        QCOMPARE(v["pressure"].toInt(), 1011);
+        QCOMPARE(v["stale"].toBool(), false);
+        QCOMPARE(v["age"].toString(), QString());
+        const QVariantList days = v["forecast"].toList();
+        QCOMPARE(days.size(), 6);
+        QCOMPARE(days.first().toMap()["label"].toString(), QStringLiteral("Hoy"));
+        QCOMPARE(days.first().toMap()["rainChance"].toInt(), 29);
+        QCOMPARE(days.at(1).toMap()["label"].toString(), QStringLiteral("Dom"));
+        const QVariantList hours = v["hourly"].toList();
+        QCOMPARE(hours.size(), 12);
+        QCOMPARE(hours.first().toMap()["label"].toString(), QStringLiteral("13"));
+        QCOMPARE(hours.at(8).toMap()["icon"].toString(), QStringLiteral("cloud")); // 21:00
+    }
+
+    // Two days offline: "now" comes from the hourly slot, past days drop off.
+    void viewWhenStale()
+    {
+        const QVariantMap v =
+            Weather::buildView(sample(), at("2026-12-19T12:05"), at("2026-12-21T12:30"));
+        QCOMPARE(v["available"].toBool(), true);
+        QCOMPARE(v["stale"].toBool(), true);
+        QCOMPARE(v["age"].toString(), QStringLiteral("hace 2 días"));
+        QCOMPARE(v["pressure"].toInt(), 1007);
+        QCOMPARE(v["pressureTrend"].toString(), QStringLiteral("Bajando"));
+        QCOMPARE(v["rain"].toString(), QStringLiteral("3,6 mm"));
+        QCOMPARE(v["forecast"].toList().size(), 5); // the 21st to the 25th
+        QCOMPARE(v["forecast"].toList().first().toMap()["label"].toString(), QStringLiteral("Hoy"));
+        QCOMPARE(Weather::buildView(sample(), at("2026-12-19T12:05"), at("2026-12-19T15:30"))["age"]
+                     .toString(),
+                 QStringLiteral("hace 3 h"));
+        // Past the last hourly slot: nothing to show.
+        QCOMPARE(Weather::buildView(sample(), at("2026-12-19T12:05"), at("2026-12-27T00:00"))
+                     ["available"].toBool(),
+                 false);
+        QCOMPARE(Weather::buildView({}, {}, at("2026-12-19T12:00"))["available"].toBool(), false);
     }
 
     void describe_data()
@@ -220,6 +398,109 @@ private slots:
         QCOMPARE(Weather::dayLabel(today.addDays(3), today), QStringLiteral("Lun"));
         QCOMPARE(Weather::dayLabel(today.addDays(5), today), QStringLiteral("Mié"));
     }
+    void windLabel_data()
+    {
+        QTest::addColumn<double>("degrees");
+        QTest::addColumn<double>("speed");
+        QTest::addColumn<QString>("label");
+        QTest::newRow("north") << 0.0 << 10.0 << "Del norte";
+        QTest::newRow("north, from the west side") << 350.0 << 10.0 << "Del norte";
+        QTest::newRow("northeast") << 45.0 << 10.0 << "Del noreste";
+        QTest::newRow("south") << 180.0 << 10.0 << "Del sur";
+        QTest::newRow("southwest") << 225.0 << 10.0 << "Del suroeste";
+        QTest::newRow("negative") << -45.0 << 10.0 << "Del noroeste";
+        QTest::newRow("calm") << 90.0 << 1.0 << "Calma";
+    }
+    void windLabel()
+    {
+        QFETCH(double, degrees);
+        QFETCH(double, speed);
+        QFETCH(QString, label);
+        QCOMPARE(Weather::windLabel(degrees, speed), label);
+    }
+
+    void weatherLabels()
+    {
+        QCOMPARE(Weather::uvLevel(2.4), QStringLiteral("Bajo"));
+        QCOMPARE(Weather::uvLevel(2.6), QStringLiteral("Moderado"));
+        QCOMPARE(Weather::uvLevel(7.4), QStringLiteral("Alto"));
+        QCOMPARE(Weather::uvLevel(8.55), QStringLiteral("Muy alto"));
+        QCOMPARE(Weather::uvLevel(11.0), QStringLiteral("Extremo"));
+        QCOMPARE(Weather::trendLabel(std::nullopt), QString());
+        QCOMPARE(Weather::trendLabel(1.4), QStringLiteral("Subiendo"));
+        QCOMPARE(Weather::trendLabel(-0.4), QStringLiteral("Estable"));
+        QCOMPARE(Weather::trendLabel(-2.6), QStringLiteral("Bajando"));
+        QCOMPARE(Weather::ageLabel(30), QStringLiteral("hace 1 min"));
+        QCOMPARE(Weather::ageLabel(3 * 3600 + 100), QStringLiteral("hace 3 h"));
+        QCOMPARE(Weather::ageLabel(47 * 3600), QStringLiteral("hace 47 h"));
+        QCOMPARE(Weather::ageLabel(50 * 3600), QStringLiteral("hace 2 días"));
+        QCOMPARE(Weather::formatRain(0), QStringLiteral("0 mm"));
+        QCOMPARE(Weather::formatRain(0.04), QStringLiteral("0 mm"));
+        QCOMPARE(Weather::formatRain(3.6), QStringLiteral("3,6 mm"));
+        QCOMPARE(Weather::formatRain(4.0), QStringLiteral("4 mm"));
+        QCOMPARE(Weather::formatRain(12.34), QStringLiteral("12 mm"));
+        QCOMPARE(Weather::staleLabel(false, "hace 3 h"), QStringLiteral("Sin conexión · hace 3 h"));
+        QCOMPARE(Weather::staleLabel(true, "hace 3 h"), QStringLiteral("Sin actualizar · hace 3 h"));
+        QCOMPARE(Weather::staleLabel(false, QString()), QStringLiteral("Sin conexión"));
+    }
+
+    void retryBackoff()
+    {
+        const int refresh = 30 * 60 * 1000;
+        QCOMPARE(WeatherFetcher::retryDelayMs(0, refresh), refresh);
+        QCOMPARE(WeatherFetcher::retryDelayMs(1, refresh), 60 * 1000);
+        QCOMPARE(WeatherFetcher::retryDelayMs(2, refresh), 2 * 60 * 1000);
+        QCOMPARE(WeatherFetcher::retryDelayMs(5, refresh), 16 * 60 * 1000);
+        QCOMPARE(WeatherFetcher::retryDelayMs(6, refresh), refresh);
+        QCOMPARE(WeatherFetcher::retryDelayMs(1000, refresh), refresh);
+    }
+
+    // The real fetcher against a local HTTP server: a good answer is saved,
+    // errors back off, and coming back online retries at once.
+    void fetcherSavesAndBacksOff()
+    {
+        FakeServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        QTemporaryDir dir;
+        WeatherFetcher::Config config;
+        config.endpoint = QUrl(QStringLiteral("http://127.0.0.1:%1/v1/forecast").arg(server.serverPort()));
+        config.latitude = -31.2641;
+        config.longitude = -64.3091;
+        config.cachePath = dir.filePath("cache/weather.json");
+        WeatherFetcher fetcher(config);
+        QSignalSpy fetched(&fetcher, &WeatherFetcher::fetched);
+        QSignalSpy failed(&fetcher, &WeatherFetcher::failed);
+
+        // QTimer is a CoarseTimer by default: Qt may shift it up to 5 % to
+        // batch wakeups, which saves power. The checks allow for that.
+        server.status = 500;
+        fetcher.fetchNow();
+        QVERIFY(failed.wait(5000));
+        QCOMPARE(fetcher.failures(), 1);
+        QVERIFY2(fetcher.msUntilNext() > 50 * 1000 && fetcher.msUntilNext() <= 63 * 1000, QByteArray::number(fetcher.msUntilNext()));
+        QVERIFY(!QFile::exists(config.cachePath));
+        QVERIFY(server.lastRequest.contains("latitude=-31.2641"));
+
+        server.status = 200;
+        server.body = "{\"not\": \"a forecast\"}";
+        fetcher.fetchNow();
+        QVERIFY(failed.wait(5000));
+        QCOMPARE(fetcher.failures(), 2);
+        QVERIFY(fetcher.msUntilNext() > 110 * 1000);
+
+        // Back online after a failure: fetch at once instead of waiting.
+        server.body = sampleJson();
+        fetcher.setOnline(false);
+        fetcher.setOnline(true);
+        QVERIFY(fetched.wait(5000));
+        QCOMPARE(fetcher.failures(), 0);
+        QVERIFY(fetcher.msUntilNext() > 29 * 60 * 1000);
+        QFile saved(config.cachePath);
+        QVERIFY(saved.open(QIODevice::ReadOnly));
+        QCOMPARE(saved.readAll(), sampleJson());
+        QCOMPARE(fetched.first().first().value<OpenMeteo::Forecast>().current.temperature, 26.6);
+    }
+
     void backlightKeepsTheLightOn()
     {
         QCOMPARE(Backlight::clampLevel(0, 7), 1);   // never off from the UI

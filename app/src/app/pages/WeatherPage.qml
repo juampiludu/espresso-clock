@@ -2,9 +2,10 @@
 //
 // Clima, as in the v2 design: glass cards over the blurred photo.
 //   Left: the current conditions and the next days with temperature ranges.
-//   Right: hourly forecast and details (humidity, wind, UV, sun, rain,
-//   pressure). The weather backend does not fetch those yet: they are
-//   placeholders until Stage 4.5 asks Open-Meteo for them.
+//   Right: the next 12 hours and six details (humidity, wind, UV, sun, rain,
+//   pressure). All from Open-Meteo through the Weather singleton.
+// When the data is over an hour old, the header turns into a "Sin conexión ·
+// hace N h" pill (canvas: Clima v2 with the "offline" tweak).
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -19,6 +20,12 @@ Item {
         font.family: Theme.fontFamily
         font.pixelSize: Theme.textXs
         font.weight: Font.DemiBold
+    }
+    // Numbers in Outfit Medium (variable font: weight through its axis).
+    component Figure: Text {
+        color: Theme.ink
+        font.family: Theme.displayFamily
+        font.variableAxes: ({ "wght": 500 })
     }
 
     // Lowest and highest temperature of the forecast, the scale of the bars.
@@ -47,12 +54,53 @@ Item {
                 Column {
                     anchors.fill: parent
                     anchors.margins: 20
+                    anchors.topMargin: 18
                     spacing: 8
-                    Row {
-                        spacing: 6
-                        Icon { name: "pin"; size: 15; color: Theme.inkSoft; anchors.verticalCenter: parent.verticalCenter }
-                        Caption {
-                            text: "Córdoba · actualizado " + Qt.formatTime(Weather.updated, "HH:mm")
+
+                    // Fresh: where and when. Stale: how old, in a pill.
+                    Item {
+                        width: parent.width
+                        height: 26
+                        Row {
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: !Weather.stale
+                            spacing: 6
+                            Icon { name: "pin"; size: 15; color: Theme.inkSoft; anchors.verticalCenter: parent.verticalCenter }
+                            Text {
+                                text: Weather.place
+                                color: Theme.inkSoft
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 14
+                                font.weight: Font.DemiBold
+                            }
+                            Text {
+                                text: "· actualizado " + Qt.formatTime(Weather.updated, "HH:mm")
+                                color: Theme.inkSoft
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 14
+                                font.weight: Font.Medium
+                            }
+                        }
+                        Rectangle {
+                            visible: Weather.stale
+                            width: staleRow.implicitWidth + 21
+                            height: 26
+                            radius: 13
+                            color: Theme.chip
+                            Row {
+                                id: staleRow
+                                x: 9
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 6
+                                Icon { name: "cloud-off"; size: 15; anchors.verticalCenter: parent.verticalCenter }
+                                Text {
+                                    text: Weather.staleLabel
+                                    color: Theme.ink
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 14
+                                    font.weight: Font.DemiBold
+                                }
+                            }
                         }
                     }
                     Row {
@@ -109,16 +157,15 @@ Item {
                         Item {
                             id: day
                             required property var modelData
-                            required property int index
                             width: parent.width
                             height: (parent.height - 22) / Math.max(Weather.forecast.length, 1)
                             readonly property real span: Math.max(1, page.rangeHigh - page.rangeLow)
 
                             Text {
                                 id: dayName
-                                width: 44
+                                width: 40
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: day.index === 0 ? "Hoy" : day.modelData.label
+                                text: day.modelData.label
                                 color: Theme.ink
                                 font.family: Theme.fontFamily
                                 font.pixelSize: 14
@@ -132,10 +179,21 @@ Item {
                                 size: 20
                             }
                             Text {
-                                id: low
+                                id: dayRain
                                 anchors.left: dayIcon.right
+                                anchors.leftMargin: 8
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: 38
+                                width: 34
+                                text: day.modelData.rainChance + " %"
+                                color: Theme.inkSoft
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 12
+                            }
+                            Text {
+                                id: low
+                                anchors.left: dayRain.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 28
                                 horizontalAlignment: Text.AlignRight
                                 text: day.modelData.low + "°"
                                 color: Theme.inkSoft
@@ -184,29 +242,56 @@ Item {
             height: parent.height
             spacing: Theme.spacing
 
-            // Placeholder until Stage 4.5 fetches the hourly forecast.
             Card {
                 id: hourly
                 width: parent.width
                 height: 150
                 radius: 36
-                Caption { x: 22; y: 16; text: "Próximas 12 horas" }
-                Column {
-                    anchors.centerIn: parent
-                    anchors.verticalCenterOffset: 10
-                    spacing: 4
-                    Icon { anchors.horizontalCenter: parent.horizontalCenter; name: "clock"; size: 26; color: Theme.inkSoft }
-                    Text {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: "El pronóstico por hora llega con el servicio de clima"
-                        color: Theme.inkSoft
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 14
+                Caption { x: 22; y: 14; text: "Próximas 12 horas" }
+                Row {
+                    id: hours
+                    x: 22
+                    y: 42
+                    readonly property real columnWidth: (hourly.width - 44) / 12
+                    Repeater {
+                        model: Weather.hourly
+                        Column {
+                            id: hour
+                            required property var modelData
+                            width: hours.columnWidth
+                            spacing: 6
+                            Text {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                text: hour.modelData.label
+                                color: Theme.inkSoft
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 12
+                            }
+                            Icon {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                name: hour.modelData.icon
+                                size: 22
+                            }
+                            Text {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                text: hour.modelData.temperature + "°"
+                                color: Theme.ink
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 15
+                                font.weight: Font.DemiBold
+                            }
+                            Text {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                text: hour.modelData.rainChance + " %"
+                                color: Theme.inkSoft
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 11
+                            }
+                        }
                     }
                 }
             }
 
-            // Placeholders until Stage 4.5: the tiles exist so the layout is final.
             Grid {
                 id: details
                 width: parent.width
@@ -218,12 +303,18 @@ Item {
 
                 Repeater {
                     model: [
-                        { label: "Humedad", icon: "drop" },
-                        { label: "Viento", icon: "wind" },
-                        { label: "Índice UV", icon: "sun" },
-                        { label: "Sol", icon: "sunrise" },
-                        { label: "Lluvia", icon: "umbrella" },
-                        { label: "Presión", icon: "gauge" },
+                        { label: "Humedad", icon: "drop", value: Weather.humidity + " %",
+                          note: "Punto de rocío " + Weather.dewPoint + "°" },
+                        { label: "Viento", icon: "wind", value: Weather.windSpeed + " km/h",
+                          note: Weather.windFrom },
+                        { label: "Índice UV", icon: "sun", value: String(Weather.uvIndex),
+                          note: Weather.uvLabel + " al mediodía" },
+                        { label: "Sol", icon: "sunrise", value: Weather.sunrise,
+                          note: "Se pone a las " + Weather.sunset },
+                        { label: "Lluvia", icon: "umbrella", value: Weather.rain,
+                          note: "Próximas 24 h" },
+                        { label: "Presión", icon: "gauge", value: Weather.pressure + " hPa",
+                          note: Weather.pressureTrend },
                     ]
                     Card {
                         id: tile
@@ -244,21 +335,20 @@ Item {
                             }
                             Caption { anchors.verticalCenter: parent.verticalCenter; text: tile.modelData.label }
                         }
-                        Text {
+                        Figure {
                             x: 18
                             anchors.bottom: parent.bottom
-                            anchors.bottomMargin: 30
-                            text: "—"
-                            color: Theme.ink
-                            font.family: Theme.displayFamily
+                            anchors.bottomMargin: 34
+                            text: tile.modelData.value
                             font.pixelSize: 30
-                            font.weight: Font.Medium
                         }
                         Text {
                             x: 18
+                            width: parent.width - 36
                             anchors.bottom: parent.bottom
-                            anchors.bottomMargin: 12
-                            text: "Próximamente"
+                            anchors.bottomMargin: 14
+                            text: tile.modelData.note
+                            elide: Text.ElideRight
                             color: Theme.inkSoft
                             font.family: Theme.fontFamily
                             font.pixelSize: Theme.textXs
@@ -269,7 +359,8 @@ Item {
         }
     }
 
-    // No weather file yet: say so instead of showing empty cards.
+    // No weather at all (never fetched, or a week offline): say so instead
+    // of showing empty cards.
     Card {
         anchors.centerIn: parent
         visible: !Weather.available
