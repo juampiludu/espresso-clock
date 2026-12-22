@@ -1,0 +1,22 @@
+# Maintainer: juampiludu <juanzakka@gmail.com>
+pkgname=espresso-sarmem
+pkgver=0.1.0
+pkgrel=0
+pkgdesc="Read one word of the OMAP4 SAR RAM (bootloader reboot handshake)"
+url="https://github.com/juampiludu/espresso-clock"
+arch="armv7"
+license="MIT"
+options="!check"
+source="espresso-sarmem.c"
+builddir="$srcdir"
+
+build() {
+	${CC:-cc} $CFLAGS -O2 -Wall -Wextra -o espresso-sarmem espresso-sarmem.c $LDFLAGS
+}
+
+package() {
+	install -Dm755 espresso-sarmem "$pkgdir"/usr/bin/espresso-sarmem
+}
+sha512sums="
+e4dba811562924441ee55a64452539f4e09882fa0201ad14dd1ec6730bb96416cf151da8c4febec446f6fcd23b5274601718471d7962ad42c40f1f0ea6716e39  espresso-sarmem.c
+"

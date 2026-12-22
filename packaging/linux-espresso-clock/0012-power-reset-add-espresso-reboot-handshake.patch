@@ -1,0 +1,124 @@
+From: juampiludu <juanzakka@gmail.com>
+Subject: [PATCH] power: reset: add Samsung espresso bootloader reboot handshake
+
+Samsung's Sbl on the Galaxy Tab 2 reads a command and a flag from OMAP4
+SAR RAM after a warm reset; without them a reboot ends as a power-off.
+Write them from a high-priority restart handler, right before the OMAP
+warm reset, because mainline keeps live L2 cache settings in those words.
+
+---
+diff --color -ruN a/drivers/power/reset/espresso-reboot.c b/drivers/power/reset/espresso-reboot.c
+--- a/drivers/power/reset/espresso-reboot.c	1969-12-31 21:00:00.000000000 -0300
++++ b/drivers/power/reset/espresso-reboot.c	2026-12-22 17:01:37.529126230 -0300
+@@ -0,0 +1,80 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Reboot handshake with Samsung's bootloader on the Galaxy Tab 2 (espresso).
++ *
++ * After a warm reset, the Sbl bootloader decides what to boot from two words
++ * in OMAP4 SAR RAM that Samsung's kernel wrote on its way down
++ * (board-espresso.c, espresso_reboot_call): a 4-byte command at 0x4A326FF4
++ * and a flag at 0x4A326FF8. Without them the Sbl treats a reboot as a
++ * power-off and the tablet stays off until the power button is pressed.
++ *
++ * Mainline keeps the PL310 L2 cache settings in those same two words
++ * (L2X0_SAVE_OFFSET1 and L2X0_AUXCTRL_OFFSET in omap4-sar-layout.h), and the
++ * ROM code reloads them whenever a CPU wakes up from a deep idle state. So
++ * they may only be overwritten at the very end of a restart, with interrupts
++ * off and the other CPU stopped. A restart handler with a priority above the
++ * machine's own (128, arm_restart_nb) runs right there, writes the words and
++ * returns NOTIFY_DONE so the OMAP warm reset runs next.
++ */
++
++#include <linux/bits.h>
++#include <linux/init.h>
++#include <linux/io.h>
++#include <linux/notifier.h>
++#include <linux/of.h>
++#include <linux/printk.h>
++#include <linux/reboot.h>
++#include <linux/string.h>
++
++#define ESPRESSO_BOOT_CMD	0x4A326FF4	/* the flag word follows it */
++
++#define ESPRESSO_FLAG_NORMAL	BIT(0)
++#define ESPRESSO_FLAG_RECOVERY	BIT(1)
++#define ESPRESSO_FLAG_DOWNLOAD	BIT(5)
++
++/* "RESE": the first four bytes of Samsung's "RESET", read as a LE word. */
++#define ESPRESSO_CMD_RESET	0x45534552
++
++static void __iomem *boot_cfg;
++
++static int espresso_reboot_handler(struct sys_off_data *data)
++{
++	const char *cmd = data->cmd;
++	u32 flag = ESPRESSO_FLAG_NORMAL;
++
++	if (cmd && !strcmp(cmd, "recovery"))
++		flag = ESPRESSO_FLAG_RECOVERY;
++	else if (cmd && !strcmp(cmd, "download"))
++		flag = ESPRESSO_FLAG_DOWNLOAD;
++
++	writel(ESPRESSO_CMD_RESET, boot_cfg);
++	writel(flag, boot_cfg + 4);
++
++	return NOTIFY_DONE;
++}
++
++static int __init espresso_reboot_init(void)
++{
++	struct sys_off_handler *handler;
++
++	if (!of_machine_is_compatible("samsung,espresso7") &&
++	    !of_machine_is_compatible("samsung,espresso10"))
++		return 0;
++
++	/* Mapped now: ioremap() may sleep, the restart handler may not. */
++	boot_cfg = ioremap(ESPRESSO_BOOT_CMD, 8);
++	if (!boot_cfg)
++		return -ENOMEM;
++
++	handler = register_sys_off_handler(SYS_OFF_MODE_RESTART,
++					   SYS_OFF_PRIO_HIGH,
++					   espresso_reboot_handler, NULL);
++	if (IS_ERR(handler)) {
++		iounmap(boot_cfg);
++		return PTR_ERR(handler);
++	}
++
++	pr_info("espresso-reboot: bootloader reboot handshake armed\n");
++	return 0;
++}
++device_initcall(espresso_reboot_init);
+diff --color -ruN a/drivers/power/reset/Kconfig b/drivers/power/reset/Kconfig
+--- a/drivers/power/reset/Kconfig	2026-12-22 17:01:27.411843171 -0300
++++ b/drivers/power/reset/Kconfig	2026-12-22 17:01:37.525126122 -0300
+@@ -95,6 +95,16 @@
+ 	  This driver supports turning off the Cortina Gemini SoC.
+ 	  Select this if you're building a kernel with Gemini SoC support.
+ 
++config POWER_RESET_ESPRESSO
++	bool "Samsung Galaxy Tab 2 (espresso) bootloader reboot handshake"
++	depends on ARCH_OMAP4 || COMPILE_TEST
++	depends on OF
++	help
++	  Samsung's bootloader on the Galaxy Tab 2 (espresso7, espresso10)
++	  reads a flag and a command from OMAP4 SAR RAM after a warm reset.
++	  Without them it treats a reboot as a power-off. Say Y to write
++	  them at the end of every restart (normal, recovery or download).
++
+ config POWER_RESET_GPIO
+ 	bool "GPIO power-off driver"
+ 	depends on OF
+diff --color -ruN a/drivers/power/reset/Makefile b/drivers/power/reset/Makefile
+--- a/drivers/power/reset/Makefile	2026-12-22 17:01:34.726050080 -0300
++++ b/drivers/power/reset/Makefile	2026-12-22 17:01:37.525126122 -0300
+@@ -9,6 +9,7 @@
+ obj-$(CONFIG_POWER_RESET_BRCMSTB) += brcmstb-reboot.o
+ obj-$(CONFIG_POWER_RESET_EP93XX) += ep93xx-restart.o
+ obj-$(CONFIG_POWER_RESET_GEMINI_POWEROFF) += gemini-poweroff.o
++obj-$(CONFIG_POWER_RESET_ESPRESSO) += espresso-reboot.o
+ obj-$(CONFIG_POWER_RESET_GPIO) += gpio-poweroff.o
+ obj-$(CONFIG_POWER_RESET_GPIO_RESTART) += gpio-restart.o
+ obj-$(CONFIG_POWER_RESET_HISI) += hisi-reboot.o

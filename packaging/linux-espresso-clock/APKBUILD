@@ -9,13 +9,15 @@
 #     not fit twice in vmalloc space);
 #   - 0102: typed thunks for the DDK bridge handlers, so kCFI stays on
 #     (generated with image/gen-pvrsgx-cfi-patch.py);
+#   - 0012: the Sbl reboot handshake (a restart handler that writes Samsung's
+#     reboot flag and command to SAR RAM), so `reboot` reboots;
 #   - espresso-clock.config, a config fragment applied on top of the
 #     pmaports config.
 # It provides linux-postmarketos-omap and keeps its flavor, so boot-deploy and
 # the device package treat it exactly like the original.
 pkgname=linux-espresso-clock
 pkgver=7.1.5
-pkgrel=2
+pkgrel=3
 pkgdesc="Kernel for espresso-clock: postmarketos-omap plus PowerVR SGX540"
 arch="armv7"
 url="https://github.com/juampiludu/espresso-clock"
@@ -60,6 +62,7 @@ source="
 	0009-usb-musb-omap2430-handle-initial-ID-ground-transitio.patch
 	0010-usb-phy-twl6030-add-extcon-and-external-VBUS-support.patch
 	0011-ARM-dts-omap4-espresso-add-USB-OTG-support.patch
+	0012-power-reset-add-espresso-reboot-handshake.patch
 	0100-pvrsgx-1.17.patch.xz
 	0101-pvrsgx-omap-map-only-64k-of-registers.patch
 	0102-pvrsgx-1.17-bridge-thunks-for-kcfi.patch
@@ -72,7 +75,8 @@ prepare() {
 	cat "$srcdir"/espresso-clock.config >> .config
 	make ARCH="$_carch" LLVM=1 olddefconfig
 	# Fail early if Kconfig dropped one of our options.
-	for opt in CONFIG_SGX=y CONFIG_SGX_OMAP=m CONFIG_PVRSGX_1_17_4948957=y; do
+	for opt in CONFIG_SGX=y CONFIG_SGX_OMAP=m CONFIG_PVRSGX_1_17_4948957=y \
+		CONFIG_POWER_RESET_ESPRESSO=y; do
 		grep -qx "$opt" .config || die "$opt missing after olddefconfig"
 	done
 }
@@ -99,7 +103,7 @@ package() {
 sha512sums="
 17f95307b6e86a0794df146d97256ba4783b7a494f5eb43aafc14d64367541874cec7f6e8c2ea724eca149db18e4bd5880bf28a8c5e47ae8a769776bbd955af8  linux-7.1.5.tar.xz
 b01da60f2543caeab6f8510575d5886aed06e6ac03cfc38b6f1d4ba32d678b1bbfab5f0765ffeec94ba32a2a5e731f6827e99d637146890ec964f297ac14f431  config-postmarketos-omap.armv7
-57b6bbdb480e60d4eec7f813c554a48da94c1b44ba60f7bf3c25778269ab074d293ead2622e6f4242175fa89392f1b2f7c9801775c1b7d8d441b699baa986f9c  espresso-clock.config
+509144f74856b08e86868aa6430991f8cb0733e890d28abc0b7480384e628796371fa88094a455be81547c0f1aaaf7ed637614d89ae58d575e88a2e6de343c49  espresso-clock.config
 1a68e3a32ae1e56d325c0f759ee66d64d14f46a5d52e75ae008dfddac335beb3aa7acaf62abb95b6d5ce1557f0cf9b4c31ab78e110af178db1ac963bb377dbf0  0001-iio-rescale-revert-logic.patch
 11bcc2bdcd8862e56f23a763d393b1d5f62af82cfd6dd347b5786b9f299144950d5941579091fea144371bad1188f366d8cd5a26453fc852fd3e769df2bd21bc  0002-hsi-dma-fix.patch
 a17ddc7a41ce2a6be04a8ee0ffcfb8dbb0381d1ce7fac8336befd79bc388ce5d16b6ba3a4732a540a43add55c43b015a3b77205a007a058d4d6e3291234b5cc0  0003-Add-TWL6030-power-button-support-to-twl-pwrbutton.patch
@@ -111,6 +115,7 @@ b968d9901efa9a89727e2b0fb50a0b47992a495c55aeda92784394c37acab0236cc256f0ee82edbf
 ccde740a45a90037739e14b64215c5ffbad5c23572b98baf8d85c6b1aa598ca79abfab5d980cbe9bece56858d2517f8a27b809f153ebf1f1c0d37bb0446613bc  0009-usb-musb-omap2430-handle-initial-ID-ground-transitio.patch
 c4db84620e6fb4e7f279ab0d82493400d06e8bf3195c2e30196b9f7421166fa804d54a59a8f6030ce4ae7e8d2432ee08dd19e6de915436f0f7e8ebe1f4ce1de4  0010-usb-phy-twl6030-add-extcon-and-external-VBUS-support.patch
 1100e084f4058bdaaf5b193b3b316f76fb55ddde9c4d5091a133db96468df438de8f0afe2d3127745c2896bf52f63af8d59522c9512bc992aa5e3194cfe2489f  0011-ARM-dts-omap4-espresso-add-USB-OTG-support.patch
+e80ebfb8ba70862f0e1470424cdd185b7d67bc4a623409dc8ddeafd985978e0876c6808f4398a459355f98f6626dfba7dd3d23c265797ab31a6cf14d328dc05c  0012-power-reset-add-espresso-reboot-handshake.patch
 92e24a016c7d72a43001cb60e3ac8e5e213843826289bf8a09b005775104b2bac1847c73a4909bb54bf05d595f1a8ede38e6f17b00ccb032585fb9df2cea9add  0100-pvrsgx-1.17.patch.xz
 4be0b5aee07d412096cc0d0d2a4e10b12ec7ce2645256db89a6e323d6b298dd4b6a8c0848794b9a0a9d2a51fb1135bc97b115026fd855707afb90b6da87794be  0101-pvrsgx-omap-map-only-64k-of-registers.patch
 436dfc37f19a428b8fb2397975ed5df9bc999e7ea47b647c353672df505f61041c1fff70777e24cc5cf94deff481390937d538aed052cb7596abf8b27c7fd5d7  0102-pvrsgx-1.17-bridge-thunks-for-kcfi.patch
