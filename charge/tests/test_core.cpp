@@ -1,0 +1,508 @@
+// Unit tests for the charge core: the cases of ADR 0004's case table, run
+// against a small simulated tablet (chip, VBUS, battery and the source).
+#include "charge_core.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <string>
+
+using namespace charge;
+
+static int failures = 0;
+
+#define CHECK(cond)                                                       \
+    do {                                                                  \
+        if (!(cond)) {                                                    \
+            std::fprintf(stderr, "%s:%d: CHECK(%s) failed\n", __FILE__,   \
+                         __LINE__, #cond);                                \
+            failures++;                                                   \
+        }                                                                 \
+    } while (0)
+
+namespace {
+
+const Registers kPinControl{true, 0xF4, 0xE5, 0x18, 0x00, 0x05};
+const Registers kBootUsb{true, 0x14, 0xE6, 0x08, 0x88, 0x05};
+const Registers kHighCurrent{true, 0xF4, 0xE6, 0x08, 0x8C, 0x05};
+
+// The tablet as the daemon would see it, plus what the daemon does to it.
+struct Sim {
+    Config cfg;
+    State state;
+    int64_t now = 0;
+    int vbus = 0;
+    Registers chip = kPinControl;
+    Battery bat{true, 80, 300, 100};
+    CableKind source = CableKind::Usb;  // what a detection would answer
+    bool chip_ignores_writes = false;
+    Actions last;
+    int hc_writes = 0, default_writes = 0, detections = 0;
+
+    void plug(CableKind kind, const Registers& regs = kPinControl)
+    {
+        source = kind;
+        vbus = kind == CableKind::Ac ? 4980 : 4800;
+        chip = regs;
+    }
+    void unplug()
+    {
+        vbus = 30;
+        chip = kPinControl;  // reload on reinsertion
+    }
+
+    Facts facts(std::optional<CableKind> detected = std::nullopt) const
+    {
+        Facts f;
+        f.now_ms = now;
+        f.vbus_mv = vbus;
+        f.chip = chip;
+        f.battery = bat;
+        f.detected = detected;
+        return f;
+    }
+
+    // One daemon iteration, as the daemon runs it: decide, carry out a
+    // detection or a write, and decide again on fresh readings (that second
+    // pass is what verifies a write), a few passes at most.
+    void step()
+    {
+        std::optional<CableKind> detected;
+        for (int pass = 0; pass < 4; pass++) {
+            const Decision d = decide(facts(detected), state, cfg);
+            state = d.state;
+            last = d.actions;
+            detected.reset();
+            if (d.actions.detect) {
+                detections++;
+                detected = source;
+            } else if (d.actions.apply_hc) {
+                hc_writes++;
+                if (!chip_ignores_writes)
+                    chip = kHighCurrent;
+            } else if (d.actions.apply_default) {
+                default_writes++;
+                if (!chip_ignores_writes)
+                    chip.r05 = 0x18;
+            } else {
+                break;
+            }
+        }
+    }
+
+    // Run for `ms` of wall time at the tick the core asks for.
+    void run(int64_t ms)
+    {
+        // The daemon also wakes on cable events, so whatever the test does
+        // next (plug, unplug) happens at `end`, not at the next tick.
+        const int64_t end = now + ms;
+        for (;;) {
+            step();
+            if (now >= end)
+                break;
+            now += std::min<int64_t>(last.next_tick_ms, end - now);
+        }
+    }
+
+    bool hc() const { return classify(chip) == ChipMode::HighCurrent; }
+};
+
+void test_classify()
+{
+    CHECK(classify(kPinControl) == ChipMode::PinControl);
+    CHECK(classify(kBootUsb) == ChipMode::I2cUsb);
+    CHECK(classify(kHighCurrent) == ChipMode::HighCurrent);
+    CHECK(classify(Registers{}) == ChipMode::Unreadable);
+    CHECK(classify(Registers{true, 0, 0, 0x08, 0x80, 0}) == ChipMode::Other);
+}
+
+void test_wall_plug_gets_hc()
+{
+    Sim t;
+    t.run(10000);
+    t.plug(CableKind::Ac);
+    t.step();  // VBUS seen, still settling: no detection yet
+    CHECK(t.detections == 0);
+    t.run(6000);
+    CHECK(t.detections == 1);
+    CHECK(t.hc());
+    CHECK(t.hc_writes == 1);
+    CHECK(t.state.expect_hc);
+    CHECK(t.last.next_tick_ms == t.cfg.tick_cable_ms);
+}
+
+void test_pc_plug_stays_default()
+{
+    Sim t;
+    t.plug(CableKind::Usb);
+    t.run(20000);
+    CHECK(t.detections == 1);
+    CHECK(!t.hc());
+    CHECK(t.hc_writes == 0);
+    CHECK(t.state.kind == CableKind::Usb);
+}
+
+void test_boot_on_wall_from_bootloader_state()
+{
+    Sim t;
+    t.plug(CableKind::Ac, kBootUsb);
+    t.run(6000);
+    CHECK(t.hc());
+    CHECK(t.hc_writes == 1);
+}
+
+void test_unplug_forgets_the_source()
+{
+    Sim t;
+    t.plug(CableKind::Ac);
+    t.run(60000);
+    CHECK(t.hc());
+    t.unplug();
+    t.step();
+    CHECK(!t.state.cable);
+    CHECK(t.state.kind == CableKind::Unknown);
+    CHECK(t.last.next_tick_ms == t.cfg.tick_idle_ms);
+    CHECK(t.default_writes == 0);  // the chip reset itself
+}
+
+void test_fast_swap_wall_to_pc()
+{
+    Sim t;
+    t.plug(CableKind::Ac);
+    t.run(120000);
+    CHECK(t.hc());
+    t.plug(CableKind::Usb);  // within one tick: VBUS never looked absent
+    t.run(10000);
+    CHECK(t.detections == 2);
+    CHECK(t.state.kind == CableKind::Usb);
+    CHECK(!t.hc());
+    CHECK(!t.state.weak);
+}
+
+void test_hiccup_marks_source_weak()
+{
+    Sim t;
+    t.plug(CableKind::Ac);
+    t.run(4000);
+    CHECK(t.hc());
+    t.chip = kPinControl;  // the source cut out and came back: chip reset
+    t.run(30000);
+    CHECK(t.state.weak);
+    CHECK(!t.hc());
+    CHECK(t.hc_writes == 1);
+    // A short unplug keeps it weak, a real one (>= 10 s) forgets it.
+    t.unplug();
+    t.run(4000);
+    t.plug(CableKind::Ac);
+    t.run(10000);
+    CHECK(t.state.weak);
+    CHECK(!t.hc());
+    t.unplug();
+    t.run(70000);
+    t.plug(CableKind::Ac);
+    t.run(10000);
+    CHECK(!t.state.weak);
+    CHECK(t.hc());
+}
+
+void test_dropout_right_after_hc_marks_weak()
+{
+    Sim t;
+    t.plug(CableKind::Ac);
+    t.run(4000);
+    CHECK(t.hc());
+    t.unplug();  // VBUS gone 2 s after HC: the source's protection
+    t.run(2000);
+    CHECK(t.state.weak);
+}
+
+void test_sag_guard()
+{
+    Sim t;
+    t.plug(CableKind::Ac);
+    t.run(60000);
+    CHECK(t.hc());
+    t.vbus = 4300;
+    t.run(2000);
+    CHECK(t.hc());  // 2 s low: not yet
+    t.run(2000);
+    CHECK(!t.hc());
+    CHECK(t.default_writes == 1);
+    CHECK(t.state.weak);
+    t.vbus = 4900;
+    t.run(20000);
+    CHECK(!t.hc());  // stays at 500 mA until unplugged
+}
+
+void test_charge_window()
+{
+    Sim t;
+    t.plug(CableKind::Ac);
+    t.bat.capacity = 99;
+    t.run(10000);
+    CHECK(t.last.charge_enable);
+    t.bat.capacity = 100;
+    t.run(2000);
+    CHECK(!t.last.charge_enable);
+    CHECK(t.state.hold == Hold::Full);
+    CHECK(t.hc());  // the wall still feeds the system
+    t.bat.capacity = 95;
+    t.run(2000);
+    CHECK(!t.last.charge_enable);
+    t.bat.capacity = 94;
+    t.run(2000);
+    CHECK(t.last.charge_enable);
+}
+
+void test_chip_full_bit_holds()
+{
+    Sim t;
+    t.plug(CableKind::Ac);
+    t.bat.capacity = 98;
+    t.run(10000);
+    t.chip.r36 |= 0x40;
+    t.run(2000);
+    CHECK(t.state.hold == Hold::Full);
+    CHECK(!t.last.charge_enable);
+}
+
+void test_temperature_guards()
+{
+    Sim t;
+    t.plug(CableKind::Ac);
+    t.run(10000);
+    t.bat.temp_dc = 451;
+    t.run(2000);
+    CHECK(!t.last.charge_enable);
+    t.bat.temp_dc = 420;
+    t.run(2000);
+    CHECK(!t.last.charge_enable);
+    t.bat.temp_dc = 399;
+    t.run(2000);
+    CHECK(t.last.charge_enable);
+    t.bat.temp_dc = -1;
+    t.run(2000);
+    CHECK(!t.last.charge_enable);
+    t.bat.temp_dc = 29;
+    t.run(2000);
+    CHECK(!t.last.charge_enable);
+    t.bat.temp_dc = 30;
+    t.run(2000);
+    CHECK(t.last.charge_enable);
+}
+
+void test_charge_timeout()
+{
+    Sim t;
+    t.cfg.charge_timeout_ms = 60000;
+    t.bat.capacity = 97;
+    t.plug(CableKind::Ac);
+    t.run(30000);
+    CHECK(t.last.charge_enable);
+    t.run(40000);
+    CHECK(t.state.hold == Hold::Timeout);
+    CHECK(!t.last.charge_enable);
+    t.bat.capacity = 94;
+    t.run(2000);
+    CHECK(t.last.charge_enable);
+}
+
+void test_unreadable_chip_writes_nothing()
+{
+    Sim t;
+    t.plug(CableKind::Ac, Registers{});
+    t.run(20000);
+    CHECK(t.hc_writes == 0);
+    CHECK(t.default_writes == 0);
+}
+
+void test_unknown_chip_state_untouched()
+{
+    Sim t;
+    t.plug(CableKind::Ac, Registers{true, 0x00, 0x00, 0x08, 0x80, 0x05});
+    t.run(20000);
+    CHECK(t.hc_writes == 0);
+}
+
+void test_unreadable_vbus_or_battery_drops_hc()
+{
+    Sim t;
+    t.plug(CableKind::Ac);
+    t.run(10000);
+    CHECK(t.hc());
+    t.vbus = -1;
+    t.run(2000);
+    CHECK(!t.hc());
+    t.vbus = 4980;
+    t.run(10000);
+    CHECK(t.hc());
+    t.bat.ok = false;
+    t.run(2000);
+    CHECK(!t.hc());
+}
+
+void test_failed_detection_falls_back_to_usb()
+{
+    Sim t;
+    t.plug(CableKind::Unknown);  // every detection fails
+    t.vbus = 4980;
+    t.run(30000);
+    CHECK(t.detections == 3);
+    CHECK(t.state.kind == CableKind::Usb);
+    CHECK(!t.hc());
+}
+
+void test_write_that_does_not_stick_is_retried_three_times()
+{
+    Sim t;
+    t.chip_ignores_writes = true;
+    t.plug(CableKind::Ac);
+    t.run(30000);
+    CHECK(t.hc_writes == 3);
+    CHECK(!t.state.weak);
+}
+
+void test_discharge_notice()
+{
+    Sim t;
+    t.plug(CableKind::Ac);
+    t.run(60000);
+    CHECK(t.state.armed);
+    t.unplug();  // power cut
+    t.bat.current_ma = -300;
+    t.run(50000);
+    CHECK(t.state.notice_seq == 0);  // not sustained yet
+    t.run(20000);
+    CHECK(t.state.notice_seq == 1);
+    t.run(600000);
+    CHECK(t.state.notice_seq == 1);  // once per occurrence
+    // A PC port does not re-arm it.
+    t.plug(CableKind::Usb);
+    t.run(20000);
+    t.unplug();
+    t.run(120000);
+    CHECK(t.state.notice_seq == 1);
+    // Back on the wall, then discharging again: a new notice.
+    t.bat.current_ma = 500;
+    t.plug(CableKind::Ac);
+    t.run(20000);
+    t.unplug();
+    t.bat.current_ma = -300;
+    t.run(120000);
+    CHECK(t.state.notice_seq == 2);
+}
+
+void test_failed_charger_setup_earns_a_notice()
+{
+    Sim t;
+    t.plug(CableKind::Ac);
+    t.run(10000);
+    t.bat.current_ma = -200;  // on the wall, charging on, still draining
+    t.run(70000);
+    CHECK(t.state.notice_seq == 1);
+    t.run(600000);
+    CHECK(t.state.notice_seq == 1);  // still draining: no repeat
+}
+
+void test_no_notice_while_paused_on_purpose()
+{
+    Sim t;
+    t.plug(CableKind::Ac);
+    t.bat.capacity = 100;
+    t.run(10000);
+    CHECK(!t.last.charge_enable);
+    t.bat.current_ma = -50;
+    t.run(300000);
+    CHECK(t.state.notice_seq == 0);
+}
+
+void test_poweroff_when_low_unplugged()
+{
+    Sim t;
+    t.bat.capacity = 16;
+    t.bat.current_ma = -200;
+    t.run(600000);
+    CHECK(!t.last.poweroff);
+    t.bat.capacity = 15;
+    t.run(180000);
+    CHECK(!t.last.poweroff);
+    t.run(120000);
+    CHECK(t.last.poweroff);
+}
+
+void test_poweroff_critical_is_faster()
+{
+    Sim t;
+    t.bat.capacity = 9;
+    t.bat.current_ma = -200;
+    t.run(1);
+    CHECK(!t.last.poweroff);
+    t.run(60000);
+    CHECK(t.last.poweroff);
+}
+
+void test_no_poweroff_on_cable_by_default()
+{
+    Sim t;
+    t.plug(CableKind::Usb);
+    t.bat.capacity = 12;
+    t.bat.current_ma = -150;
+    t.run(600000);
+    CHECK(!t.last.poweroff);
+    t.cfg.poweroff_on_cable = true;
+    t.run(300000);
+    CHECK(t.last.poweroff);
+}
+
+void test_status_text()
+{
+    Sim t;
+    t.plug(CableKind::Ac);
+    t.run(10000);
+    const std::string s = format_status(t.facts(), t.state);
+    CHECK(s.find("cable=ac\n") != std::string::npos);
+    CHECK(s.find("mode=hc\n") != std::string::npos);
+    CHECK(s.find("charging=on\n") != std::string::npos);
+    CHECK(s.find("discharge_notice=0\n") != std::string::npos);
+    t.unplug();
+    t.step();
+    const std::string u = format_status(t.facts(), t.state);
+    CHECK(u.find("cable=none\n") != std::string::npos);
+    CHECK(u.find("charging=off\n") != std::string::npos);
+}
+
+}  // namespace
+
+int main()
+{
+    test_classify();
+    test_wall_plug_gets_hc();
+    test_pc_plug_stays_default();
+    test_boot_on_wall_from_bootloader_state();
+    test_unplug_forgets_the_source();
+    test_fast_swap_wall_to_pc();
+    test_hiccup_marks_source_weak();
+    test_dropout_right_after_hc_marks_weak();
+    test_sag_guard();
+    test_charge_window();
+    test_chip_full_bit_holds();
+    test_temperature_guards();
+    test_charge_timeout();
+    test_unreadable_chip_writes_nothing();
+    test_unknown_chip_state_untouched();
+    test_unreadable_vbus_or_battery_drops_hc();
+    test_failed_detection_falls_back_to_usb();
+    test_write_that_does_not_stick_is_retried_three_times();
+    test_discharge_notice();
+    test_failed_charger_setup_earns_a_notice();
+    test_no_notice_while_paused_on_purpose();
+    test_poweroff_when_low_unplugged();
+    test_poweroff_critical_is_faster();
+    test_no_poweroff_on_cable_by_default();
+    test_status_text();
+    if (failures) {
+        std::fprintf(stderr, "%d check(s) failed\n", failures);
+        return 1;
+    }
+    std::puts("charge core: all tests passed");
+    return 0;
+}
