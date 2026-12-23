@@ -141,7 +141,7 @@ void write_state(const std::string& text)
 std::string summary(const std::string& status)
 {
     std::string out;
-    for (const char* key : {"cable=", "mode=", "weak=", "charging=", "discharge_notice="}) {
+    for (const char* key : {"state=", "cable=", "mode=", "weak=", "charging=", "discharge_notice="}) {
         const size_t at = status.find(key);
         if (at != std::string::npos)
             out += status.substr(at, status.find('\n', at) - at) + ' ';

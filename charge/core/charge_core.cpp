@@ -147,7 +147,55 @@ bool track_low(State& s, const Facts& f, const Config& cfg)
            (b.capacity <= cfg.critical_at && held >= cfg.critical_after_ms);
 }
 
+// The published state. The chip setup says how much the source may give; only
+// the battery current says whether that is enough. current_avg lags, so after
+// every change of setup it is ignored for a grace period.
+void track_power(State& s, const Facts& f, bool fast, bool charge_enable,
+                 const Config& cfg)
+{
+    if (!s.cable) {
+        s.power = PowerState::Unplugged;
+        s.regime = -1;
+        return;
+    }
+    const int regime = (fast ? 1 : 0) | (charge_enable ? 2 : 0);
+    if (regime != s.regime) {
+        s.regime = regime;
+        s.regime_since = f.now_ms;
+        s.draining = false;
+    }
+    const Battery& b = f.battery;
+    if (b.ok && f.now_ms - s.regime_since >= cfg.state_grace_ms) {
+        if (b.current_ma < cfg.discharge_ma)
+            s.draining = true;
+        else if (b.current_ma > cfg.charging_ma)
+            s.draining = false;
+        // In the dead band the last verdict stands, so it does not flicker.
+    }
+    if (s.temp != Temp::Ok)
+        s.power = PowerState::PausedTemp;
+    else if (s.draining)
+        s.power = PowerState::DrainingOnCable;
+    else if (s.hold != Hold::None)
+        s.power = PowerState::Full;
+    else
+        s.power = fast ? PowerState::ChargingFast : PowerState::ChargingSlow;
+}
+
 }  // namespace
+
+const char* power_state_name(PowerState p)
+{
+    switch (p) {
+    case PowerState::Unplugged: return "unplugged";
+    case PowerState::ChargingFast: return "charging_fast";
+    case PowerState::ChargingSlow: return "charging_slow";
+    case PowerState::DrainingOnCable: return "draining_on_cable";
+    case PowerState::Full: return "full";
+    case PowerState::PausedTemp: return "paused_temp";
+    }
+    return "unplugged";
+}
 
 Decision decide(const Facts& f, const State& in, const Config& cfg)
 {
@@ -229,6 +277,8 @@ Decision decide(const Facts& f, const State& in, const Config& cfg)
     }
 
     track_notice(s, f, charging_on, cfg);
+    // Fast once the chip is confirmed in HC; an unreadable read keeps it.
+    track_power(s, f, s.expect_hc, a.charge_enable, cfg);
     a.poweroff = track_low(s, f, cfg);
     a.next_tick_ms = s.cable ? cfg.tick_cable_ms : cfg.tick_idle_ms;
     return {s, a};
@@ -238,6 +288,7 @@ std::string format_status(const Facts& f, const State& s)
 {
     static const char* kinds[] = {"unknown", "usb", "ac"};
     std::ostringstream out;
+    out << "state=" << power_state_name(s.power) << '\n';
     out << "cable=" << (s.cable ? kinds[static_cast<int>(s.kind)] : "none") << '\n'
         << "mode=" << (classify(f.chip) == ChipMode::HighCurrent ? "hc" : "default")
         << '\n'

@@ -5,7 +5,7 @@
 #   pmbootstrap build --arch armv7 --src=$PWD/charge espresso-charged
 pkgname=espresso-charged
 pkgver=0.1.0
-pkgrel=3
+pkgrel=4
 pkgdesc="Charge manager for the SMB136 charger of the Galaxy Tab 2 7.0"
 url="https://github.com/juampiludu/espresso-clock"
 arch="armv7"

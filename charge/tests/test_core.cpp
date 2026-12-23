@@ -453,12 +453,110 @@ void test_no_poweroff_on_cable_by_default()
     CHECK(t.last.poweroff);
 }
 
+// ---- published power state ------------------------------------------------
+
+void test_state_wall_charges_fast()
+{
+    Sim t;
+    t.bat.current_ma = -500;  // unplugged, app on
+    t.run(10000);
+    CHECK(t.state.power == PowerState::Unplugged);
+    t.plug(CableKind::Ac);
+    t.step();  // cable seen, chip still at 500 mA, current still lagging
+    CHECK(t.state.power == PowerState::ChargingSlow);
+    t.run(4000);
+    CHECK(t.hc());
+    CHECK(t.state.power == PowerState::ChargingFast);  // grace: current ignored
+    t.bat.current_ma = 550;
+    t.run(60000);
+    CHECK(t.state.power == PowerState::ChargingFast);
+    t.unplug();
+    t.run(2000);
+    CHECK(t.state.power == PowerState::Unplugged);
+}
+
+void test_state_slow_charge_vs_draining_on_a_pc()
+{
+    Sim t;
+    t.plug(CableKind::Usb);
+    t.bat.current_ma = -80;  // 500 mA is less than the app draws
+    t.run(40000);
+    CHECK(t.state.power == PowerState::ChargingSlow);  // still in the grace period
+    t.run(10000);
+    CHECK(t.state.power == PowerState::DrainingOnCable);
+    t.bat.current_ma = 10;  // dead band: no change
+    t.run(4000);
+    CHECK(t.state.power == PowerState::DrainingOnCable);
+    t.bat.current_ma = 60;  // screen off: 500 mA is enough again
+    t.run(2000);
+    CHECK(t.state.power == PowerState::ChargingSlow);
+    t.bat.current_ma = -20;  // dead band again
+    t.run(4000);
+    CHECK(t.state.power == PowerState::ChargingSlow);
+}
+
+void test_state_full_while_held()
+{
+    Sim t;
+    t.plug(CableKind::Ac);
+    t.bat.capacity = 99;
+    t.bat.current_ma = 500;
+    t.run(60000);
+    CHECK(t.state.power == PowerState::ChargingFast);
+    t.bat.capacity = 100;
+    t.run(2000);
+    CHECK(t.state.power == PowerState::Full);  // grace after the pause
+    t.bat.current_ma = 0;  // the charger feeds the tablet, battery at rest
+    t.run(120000);
+    CHECK(t.state.power == PowerState::Full);
+}
+
+void test_state_held_on_a_pc_that_cannot_keep_up()
+{
+    Sim t;
+    t.bat.capacity = 100;
+    t.bat.current_ma = -80;
+    t.plug(CableKind::Usb);
+    t.run(10000);
+    CHECK(t.state.power == PowerState::Full);
+    t.run(60000);
+    CHECK(t.state.power == PowerState::DrainingOnCable);  // honest, not "full"
+}
+
+void test_state_paused_by_temperature()
+{
+    Sim t;
+    t.plug(CableKind::Ac);
+    t.run(10000);
+    t.bat.temp_dc = 451;
+    t.bat.current_ma = -300;
+    t.run(60000);
+    CHECK(t.state.power == PowerState::PausedTemp);
+    t.bat.temp_dc = 350;
+    t.bat.current_ma = 500;
+    t.run(2000);
+    CHECK(t.state.power == PowerState::ChargingFast);
+}
+
+void test_state_weak_source_is_slow()
+{
+    Sim t;
+    t.plug(CableKind::Ac);
+    t.run(4000);
+    CHECK(t.state.power == PowerState::ChargingFast);
+    t.chip = kPinControl;  // the source cut out: weak, back to 500 mA
+    t.run(30000);
+    CHECK(t.state.weak);
+    CHECK(t.state.power == PowerState::ChargingSlow);
+}
+
 void test_status_text()
 {
     Sim t;
     t.plug(CableKind::Ac);
     t.run(10000);
     const std::string s = format_status(t.facts(), t.state);
+    CHECK(s.rfind("state=charging_fast\n", 0) == 0);
     CHECK(s.find("cable=ac\n") != std::string::npos);
     CHECK(s.find("mode=hc\n") != std::string::npos);
     CHECK(s.find("charging=on\n") != std::string::npos);
@@ -466,6 +564,7 @@ void test_status_text()
     t.unplug();
     t.step();
     const std::string u = format_status(t.facts(), t.state);
+    CHECK(u.find("state=unplugged\n") != std::string::npos);
     CHECK(u.find("cable=none\n") != std::string::npos);
     CHECK(u.find("charging=off\n") != std::string::npos);
 }
@@ -498,6 +597,12 @@ int main()
     test_poweroff_when_low_unplugged();
     test_poweroff_critical_is_faster();
     test_no_poweroff_on_cable_by_default();
+    test_state_wall_charges_fast();
+    test_state_slow_charge_vs_draining_on_a_pc();
+    test_state_full_while_held();
+    test_state_held_on_a_pc_that_cannot_keep_up();
+    test_state_paused_by_temperature();
+    test_state_weak_source_is_slow();
     test_status_text();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);

@@ -67,6 +67,10 @@ struct Config {
     int64_t charge_timeout_ms = 10LL * 3600 * 1000;
 
     int discharge_ma = -30;             // current_avg below this = discharging
+    int charging_ma = 30;               // above this = charging; between: no change
+    // After a plug-in or a change of setup (HC, pause), current_avg needs ~30 s
+    // to follow: the published state trusts the setup, not the current, this long.
+    int64_t state_grace_ms = 45000;
     int64_t notice_after_ms = 60000;    // sustained this long: notice
 
     int poweroff_at = 15;               // capacity at or below this ...
@@ -83,6 +87,16 @@ struct Config {
 };
 
 enum class Hold { None, Full, Timeout };
+
+// The one-word power state the app shows (`state=` in the published file).
+enum class PowerState {
+    Unplugged,        // no cable
+    ChargingFast,     // HC and the battery gains charge
+    ChargingSlow,     // ~500 mA (PC, phone charger, weak source), still gaining
+    DrainingOnCable,  // on a cable, but the battery loses charge
+    Full,             // held at 95-100 %: battery at rest, the charger feeds the tablet
+    PausedTemp,       // paused: too hot or too cold
+};
 enum class Temp { Ok, Hot, Cold };
 
 struct State {
@@ -108,6 +122,11 @@ struct State {
     int notice_seq = 0;
 
     int64_t low_since = -1;
+
+    PowerState power = PowerState::Unplugged;
+    int regime = -1;  // cable setup the current is judged against (see track_power)
+    int64_t regime_since = 0;
+    bool draining = false;  // current_avg verdict, with a dead band
 };
 
 struct Actions {
@@ -127,6 +146,8 @@ struct Decision {
 };
 
 Decision decide(const Facts& facts, const State& state, const Config& cfg = {});
+
+const char* power_state_name(PowerState p);
 
 // The published state (/run/espresso-charged/state): key=value lines.
 std::string format_status(const Facts& facts, const State& state);
