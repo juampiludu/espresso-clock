@@ -10,6 +10,7 @@
 #                                 (0xe5 factory default, 0xe6 Samsung's)
 #   smb136-test.sh detect         Samsung's wall-vs-PC check on STMPE ch6
 #                                 (> 1150 = wall charger); needs kernel r4
+#   smb136-test.sh pin            back to ~500 mA by pin control (0x05 = 0x18)
 #   smb136-test.sh usb            back to USB 500 mA (0x31 = 0x88)
 #   smb136-test.sh dump           read registers 0x00-0x3f
 #
@@ -122,6 +123,13 @@ detect)
 	if [ "$mean" -gt 1150 ]; then kind="wall charger (AC)"; else kind="USB port"; fi
 	echo "samples:$all  mean of middle 3: $mean  -> $kind"
 	;;
+pin)
+	# The charge manager's apply_default: USB5/1/HC back to pin control,
+	# the factory value of 0x05 (needs 0x31 bit 7, set in HC mode).
+	w 0x05 0x18
+	i2cdump -y -r 0x00-0x09 $BUS $ADDR b
+	echo "0x31=$(r 0x31)"
+	;;
 usb)
 	w 0x31 0x88
 	echo "0x31=$(r 0x31)"
@@ -130,7 +138,7 @@ dump)
 	i2cdump -y -r 0x00-0x3f $BUS $ADDR b
 	;;
 *)
-	sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
+	sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
 	exit 1
 	;;
 esac
