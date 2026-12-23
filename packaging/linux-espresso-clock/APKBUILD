@@ -11,13 +11,16 @@
 #     (generated with image/gen-pvrsgx-cfi-patch.py);
 #   - 0012: the Sbl reboot handshake (a restart handler that writes Samsung's
 #     reboot flag and command to SAR RAM), so `reboot` reboots;
+#   - 0013: drop the USB_SEL gpio-hogs (pad pulls keep USB on the AP) so the
+#     charge manager can route the USB switch to the STMPE811 and tell a wall
+#     charger from a PC port;
 #   - espresso-clock.config, a config fragment applied on top of the
 #     pmaports config.
 # It provides linux-postmarketos-omap and keeps its flavor, so boot-deploy and
 # the device package treat it exactly like the original.
 pkgname=linux-espresso-clock
 pkgver=7.1.5
-pkgrel=3
+pkgrel=4
 pkgdesc="Kernel for espresso-clock: postmarketos-omap plus PowerVR SGX540"
 arch="armv7"
 url="https://github.com/juampiludu/espresso-clock"
@@ -63,6 +66,7 @@ source="
 	0010-usb-phy-twl6030-add-extcon-and-external-VBUS-support.patch
 	0011-ARM-dts-omap4-espresso-add-USB-OTG-support.patch
 	0012-power-reset-add-espresso-reboot-handshake.patch
+	0013-ARM-dts-omap4-espresso-release-the-USB-switch-lines.patch
 	0100-pvrsgx-1.17.patch.xz
 	0101-pvrsgx-omap-map-only-64k-of-registers.patch
 	0102-pvrsgx-1.17-bridge-thunks-for-kcfi.patch
@@ -116,6 +120,7 @@ ccde740a45a90037739e14b64215c5ffbad5c23572b98baf8d85c6b1aa598ca79abfab5d980cbe9b
 c4db84620e6fb4e7f279ab0d82493400d06e8bf3195c2e30196b9f7421166fa804d54a59a8f6030ce4ae7e8d2432ee08dd19e6de915436f0f7e8ebe1f4ce1de4  0010-usb-phy-twl6030-add-extcon-and-external-VBUS-support.patch
 1100e084f4058bdaaf5b193b3b316f76fb55ddde9c4d5091a133db96468df438de8f0afe2d3127745c2896bf52f63af8d59522c9512bc992aa5e3194cfe2489f  0011-ARM-dts-omap4-espresso-add-USB-OTG-support.patch
 e80ebfb8ba70862f0e1470424cdd185b7d67bc4a623409dc8ddeafd985978e0876c6808f4398a459355f98f6626dfba7dd3d23c265797ab31a6cf14d328dc05c  0012-power-reset-add-espresso-reboot-handshake.patch
+1ca6204a5ce59fed77ee920c50175d98816bcace18f6dfcbca50801e0e33e5585970909d33975f05f105aee6e9859ebcdb4c887bd924a808fe96e9b3ac8a9cb9  0013-ARM-dts-omap4-espresso-release-the-USB-switch-lines.patch
 92e24a016c7d72a43001cb60e3ac8e5e213843826289bf8a09b005775104b2bac1847c73a4909bb54bf05d595f1a8ede38e6f17b00ccb032585fb9df2cea9add  0100-pvrsgx-1.17.patch.xz
 4be0b5aee07d412096cc0d0d2a4e10b12ec7ce2645256db89a6e323d6b298dd4b6a8c0848794b9a0a9d2a51fb1135bc97b115026fd855707afb90b6da87794be  0101-pvrsgx-omap-map-only-64k-of-registers.patch
 436dfc37f19a428b8fb2397975ed5df9bc999e7ea47b647c353672df505f61041c1fff70777e24cc5cf94deff481390937d538aed052cb7596abf8b27c7fd5d7  0102-pvrsgx-1.17-bridge-thunks-for-kcfi.patch

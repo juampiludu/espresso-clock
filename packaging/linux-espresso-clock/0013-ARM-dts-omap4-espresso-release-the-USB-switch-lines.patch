@@ -1,0 +1,57 @@
+From: juampiludu <juanzakka@gmail.com>
+Subject: [PATCH] ARM: dts: omap4: espresso: release the USB switch lines
+
+Drop the USB_SEL1/USB_SEL2 gpio-hogs so userspace can route the USB switch
+to the STMPE811 for a moment and tell a wall charger from a PC port, the
+way Samsung's kernel does (ADC_CHECK_1 on STMPE channel 6, SEL1 low and
+SEL2 high). Pad pulls keep USB routed to the AP while no one drives the
+lines, so USB works as before at boot.
+
+---
+diff --git a/arch/arm/boot/dts/ti/omap/omap4-samsung-espresso-common.dtsi b/arch/arm/boot/dts/ti/omap/omap4-samsung-espresso-common.dtsi
+index 1b718e4..99461b8 100644
+--- a/arch/arm/boot/dts/ti/omap/omap4-samsung-espresso-common.dtsi
++++ b/arch/arm/boot/dts/ti/omap/omap4-samsung-espresso-common.dtsi
+@@ -450,12 +450,18 @@
+ 		>;
+ 	};
+ 
++	/*
++	 * USB switch select lines. No gpio-hogs: userspace briefly routes the
++	 * switch to the STMPE811 (SEL1 low, SEL2 high) to tell a wall charger
++	 * from a PC port, like Samsung's ADC_CHECK_1. While no one drives them,
++	 * the pulls keep USB routed to the AP (SEL1 high, SEL2 low).
++	 */
+ 	usb_sel_pins: pinmux-usb-sel-pins {
+ 		pinctrl-single,pins = <
+-			OMAP4_IOPAD(0x088, PIN_OUTPUT | MUX_MODE3)
++			OMAP4_IOPAD(0x088, PIN_OUTPUT_PULLDOWN | MUX_MODE3)
+ 			/* gpmc_nbe1.gpio_60 - USB_SEL2 */
+ 
+-			OMAP4_IOPAD(0x15a, PIN_OUTPUT | MUX_MODE3)
++			OMAP4_IOPAD(0x15a, PIN_OUTPUT_PULLUP | MUX_MODE3)
+ 			/* mcspi4_cs0.gpio_154 - USB_SEL1 */
+ 		>;
+ 	};
+@@ -825,21 +831,3 @@
+ 		interrupt-names = "host-wakeup";
+ 	};
+ };
+-
+-&gpio2 {
+-	usb_sel2_hog {
+-		gpio-hog;
+-		gpios = <28 GPIO_ACTIVE_HIGH>; /* GPIO60 */
+-		output-low;
+-		line-name = "USB_SEL2";
+-	};
+-};
+-
+-&gpio5 {
+-	usb_sel1_hog {
+-		gpio-hog;
+-		gpios = <26 GPIO_ACTIVE_HIGH>; /* GPIO154 */
+-		output-high;
+-		line-name = "USB_SEL1";
+-	};
+-};
