@@ -12,6 +12,11 @@ add_compile_options(-Wall -Wextra -Wpedantic)
 add_library(charge_core STATIC core/charge_core.cpp)
 target_include_directories(charge_core PUBLIC core)
 
+# The daemon only builds for Linux (I2C, GPIO and netlink uAPI headers).
+add_executable(espresso-charged daemon/main.cpp daemon/hw.cpp)
+target_link_libraries(espresso-charged PRIVATE charge_core)
+install(TARGETS espresso-charged RUNTIME DESTINATION bin)
+
 include(CTest)
 if(BUILD_TESTING)
     add_executable(test_charge_core tests/test_core.cpp)

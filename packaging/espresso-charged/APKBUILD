@@ -1,0 +1,39 @@
+# Maintainer: juampiludu <juanzakka@gmail.com>
+#
+# Charge manager for the SMB136 charger (ADR 0004). The source lives in
+# charge/; build with:
+#   pmbootstrap build --arch armv7 --src=$PWD/charge espresso-charged
+pkgname=espresso-charged
+pkgver=0.1.0
+pkgrel=3
+pkgdesc="Charge manager for the SMB136 charger of the Galaxy Tab 2 7.0"
+url="https://github.com/juampiludu/espresso-clock"
+arch="armv7"
+license="MIT"
+depends="systemd"
+makedepends="cmake linux-headers samurai"
+source="espresso-charged.service 80-espresso-charged.preset"
+
+build() {
+	cmake -B build -G Ninja \
+		-DCMAKE_BUILD_TYPE=Release \
+		-DCMAKE_INSTALL_PREFIX=/usr \
+		-DBUILD_TESTING=ON
+	cmake --build build
+}
+
+check() {
+	ctest --test-dir build --output-on-failure
+}
+
+package() {
+	DESTDIR="$pkgdir" cmake --install build
+	install -Dm644 "$srcdir"/espresso-charged.service \
+		"$pkgdir"/usr/lib/systemd/system/espresso-charged.service
+	install -Dm644 "$srcdir"/80-espresso-charged.preset \
+		"$pkgdir"/usr/lib/systemd/system-preset/80-espresso-charged.preset
+}
+sha512sums="
+3de75a879f770152abb7060dffdcc7edbbe07ef2ffac41bb8a4e69c8d43bb9af59d08dc3bf9cfc29e9d4ba052840b746a2eaa5431bc3e1aff94b6d4c29bab198  espresso-charged.service
+09e8169800cf6b7eeb2e75b67513b1bb437c847abe0af6b41ef6c5d0760f8e238d21c4192cc22b9d81ac48f41610f6485be8a254e67b14920fb2cf5d15b3ede2  80-espresso-charged.preset
+"

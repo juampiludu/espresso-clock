@@ -1,6 +1,8 @@
 [Unit]
 Description=Power off cleanly before the battery is empty
 After=sysinit.target
+# espresso-charged does this job (and more) when it is installed.
+ConditionPathExists=!/usr/bin/espresso-charged
 
 [Service]
 Type=simple
