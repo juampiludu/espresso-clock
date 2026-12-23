@@ -33,12 +33,14 @@ int main(int argc, char *argv[])
     //   ESPRESSO_NIGHT=1       start in night mode
     //   ESPRESSO_PANEL=1       start with the quick panel open
     //   ESPRESSO_APP=<id>      start with an app open (e.g. sistema)
+    //   ESPRESSO_NOTICE=1      start with the discharge notice shown
     //   ESPRESSO_SEED=#rrggbb  pretend the photo suggests this color (Wallpaper)
     engine.setInitialProperties({
         {QStringLiteral("initialPage"), qEnvironmentVariableIntValue("ESPRESSO_PAGE")},
         {QStringLiteral("startNight"), qEnvironmentVariableIntValue("ESPRESSO_NIGHT") != 0},
         {QStringLiteral("startPanel"), qEnvironmentVariableIntValue("ESPRESSO_PANEL") != 0},
         {QStringLiteral("startApp"), qEnvironmentVariable("ESPRESSO_APP")},
+        {QStringLiteral("startNotice"), qEnvironmentVariableIntValue("ESPRESSO_NOTICE") != 0},
     });
 
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,

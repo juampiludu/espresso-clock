@@ -6,11 +6,16 @@
 #include "frostprovider.h"
 #include "iconprovider.h"
 
+#include <QDir>
+#include <QFile>
 #include <QPointingDevice>
 #include <QQmlApplicationEngine>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QTemporaryDir>
 #include <QTest>
+
+#include <cstdio>
 
 class TestApp : public QObject
 {
@@ -20,6 +25,20 @@ private:
     QQmlApplicationEngine *m_engine = nullptr;
     QQuickWindow *m_window = nullptr;
     QPointingDevice *m_touch = nullptr;
+    QTemporaryDir m_run; // stands in for /run/espresso-charged
+
+    // Replaces the charge manager's state file, with a rename like the daemon.
+    void publish(const QByteArray &text)
+    {
+        QFile tmp(m_run.path() + "/state.tmp");
+        QVERIFY(tmp.open(QIODevice::WriteOnly));
+        tmp.write(text);
+        tmp.close();
+        QVERIFY(::rename(QFile::encodeName(m_run.path() + "/state.tmp"),
+                         QFile::encodeName(m_run.path() + "/state")) == 0);
+    }
+    QObject *notice() const { return m_window->findChild<QObject *>(QStringLiteral("notice")); }
+    bool noticeShown() const { return notice()->property("shown").toBool(); }
 
     QObject *pager() const { return m_window->findChild<QObject *>(QStringLiteral("pager")); }
     QObject *panel() const { return m_window->findChild<QObject *>(QStringLiteral("panel")); }
@@ -40,6 +59,8 @@ private:
 private slots:
     void init()
     {
+        publish("state=charging_fast\ndischarge_notice=0\n");
+        qputenv("ESPRESSO_CHARGED_STATE", (m_run.path() + "/state").toLocal8Bit());
         m_touch = QTest::createTouchDevice();
         m_engine = new QQmlApplicationEngine;
         m_engine->addImageProvider(QStringLiteral("icon"), new IconProvider);
@@ -98,6 +119,33 @@ private slots:
     {
         swipe({512, 20}, {512, 90}, 6); // 70 px < 25 % of the pull distance
         QTRY_COMPARE(panelProgress(), 0.0);
+    }
+
+    // The discharge notice comes from the charge manager's counter. Its
+    // button sits over the panel's pull strip: a tap there must close the
+    // notice, not open the panel.
+    void dischargeNoticeShowsAndCloses()
+    {
+        QVERIFY(!noticeShown());
+        publish("state=unplugged\ndischarge_notice=1\n");
+        QTRY_VERIFY(noticeShown());
+        auto *button = m_window->findChild<QQuickItem *>(QStringLiteral("noticeDismiss"));
+        QVERIFY(button);
+        QTRY_VERIFY(button->isVisible());
+        const QPoint center = button->mapToScene(QPointF(button->width() / 2, button->height() / 2)).toPoint();
+        QVERIFY(center.y() < 56); // really over the pull strip
+        swipe(center, center, 1);
+        QTRY_VERIFY(!noticeShown());
+        QTest::qWait(400);
+        QCOMPARE(panelProgress(), 0.0);
+    }
+
+    void dischargeNoticeGoesWhenChargingAgain()
+    {
+        publish("state=unplugged\ndischarge_notice=1\n");
+        QTRY_VERIFY(noticeShown());
+        publish("state=charging_fast\ndischarge_notice=1\n");
+        QTRY_VERIFY(!noticeShown());
     }
 };
 

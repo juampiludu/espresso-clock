@@ -65,17 +65,20 @@ Item {
             opacity: Network.connected && Network.bars <= 1 ? 0.55 : 1
         }
 
+        // The charge state (canvas "Batería en la app"): bolt, plug, alert,
+        // thermometer, or nothing on battery.
         Icon {
             anchors.verticalCenter: parent.verticalCenter
-            visible: Battery.available && Battery.state === Battery.Charging
-            name: "bolt"
+            visible: Battery.available && Battery.barIcon !== ""
+            name: Battery.barIcon !== "" ? Battery.barIcon : "bolt"
             size: 16
+            color: Battery.powerState === Battery.DrainingOnCable ? Theme.danger : Theme.ink
         }
 
-        // Battery pill: the level on the accent; red-ish when low.
+        // Battery pill: the level on the accent; red when low or draining.
         Rectangle {
             id: pill
-            readonly property bool low: Battery.level <= 15 && Battery.state !== Battery.Charging
+            readonly property bool low: Battery.alarm
             anchors.verticalCenter: parent.verticalCenter
             visible: Battery.available
             width: level.implicitWidth + 16

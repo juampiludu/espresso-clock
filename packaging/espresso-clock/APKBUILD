@@ -4,7 +4,7 @@
 #   pmbootstrap build --arch armv7 --src=$PWD/app espresso-clock
 pkgname=espresso-clock
 pkgver=0.1.0
-pkgrel=0
+pkgrel=1
 pkgdesc="Always-on clock for the Galaxy Tab 2 7.0 (Qt 6 Quick on the SGX540)"
 url="https://github.com/juampiludu/espresso-clock"
 arch="armv7"

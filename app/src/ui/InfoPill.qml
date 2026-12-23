@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //
 // A glass pill with an icon circle, a title and a subtitle (Wi-Fi, battery,
-// shortcuts in the quick panel). The circle shows the accent when `active`.
+// shortcuts in the quick panel). The circle shows the accent when `active`,
+// the danger color when `alarm`.
 import QtQuick
 
 Rectangle {
@@ -11,6 +12,7 @@ Rectangle {
     required property string title
     property string subtitle: ""
     property bool active: false
+    property bool alarm: false
     property bool deepCircle: false
 
     signal clicked()
@@ -29,12 +31,13 @@ Rectangle {
         width: pill.height - 20
         height: width
         radius: width / 2
-        color: pill.active ? Theme.accent : pill.deepCircle ? Theme.iconBackground : Theme.chip
+        color: pill.alarm ? Theme.danger : pill.active ? Theme.accent
+             : pill.deepCircle ? Theme.iconBackground : Theme.chip
         Icon {
             anchors.centerIn: parent
             name: pill.icon
             size: 26
-            color: pill.active ? Theme.textOnAccent : Theme.ink
+            color: pill.alarm ? Theme.textOnDanger : pill.active ? Theme.textOnAccent : Theme.ink
         }
     }
 

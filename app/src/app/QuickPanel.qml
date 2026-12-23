@@ -198,13 +198,11 @@ Item {
                     }
                     InfoPill {
                         width: (parent.width - parent.spacing) / 2
-                        icon: "battery"
+                        icon: Battery.available ? Battery.tileIcon : "battery"
                         title: Battery.available ? Battery.level + " %" : "Batería"
-                        subtitle: !Battery.available ? "No disponible"
-                                  : Battery.state === Battery.Charging ? "Batería · cargando"
-                                  : Battery.state === Battery.Discharging ? "Batería · descargando"
-                                  : "Batería · conectada"
+                        subtitle: Battery.available ? Battery.summary : "No disponible"
                         active: Battery.available
+                        alarm: Battery.available && Battery.alarm
                         onClicked: panel.appRequested("bateria", "Batería", "battery")
                     }
                 }

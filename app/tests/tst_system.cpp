@@ -23,6 +23,7 @@
 #include <QUrlQuery>
 #include <QTemporaryDir>
 #include <QTest>
+#include <cstdio>
 #include <memory>
 
 namespace {
@@ -205,6 +206,120 @@ private slots:
         const Battery::Reading reading = Battery::read(root.path());
         QCOMPARE(reading.level, 15);
         QCOMPARE(reading.currentUa, 120000L);
+    }
+
+    void parseChargedState()
+    {
+        // format_status of espresso-charged, as on the tablet.
+        const Battery::Managed m = Battery::parseState(
+            "state=draining_on_cable\ncable=ac\nmode=hc\nweak=0\ncharging=on\n"
+            "capacity=41\ncurrent_ma=-212\ndischarge_notice=3\n");
+        QVERIFY(m.valid);
+        QCOMPARE(int(m.power), int(Battery::DrainingOnCable));
+        QCOMPARE(m.dischargeNotice, 3L);
+        QCOMPARE(int(Battery::parseState("state=full\n").power), int(Battery::Full));
+        QCOMPARE(int(Battery::parseState("state=charging_slow").power), int(Battery::ChargingSlow));
+        // Unknown words and garbage: as without the service.
+        QVERIFY(!Battery::parseState("state=warp_speed\ndischarge_notice=2\n").valid);
+        QCOMPARE(Battery::parseState("state=warp_speed\ndischarge_notice=2\n").dischargeNotice, 0L);
+        QVERIFY(!Battery::parseState("").valid);
+        QVERIFY(!Battery::parseState("cable=ac\n").valid);
+    }
+
+    void presentation_data()
+    {
+        QTest::addColumn<int>("power");
+        QTest::addColumn<int>("fallback");
+        QTest::addColumn<int>("level");
+        QTest::addColumn<QString>("barIcon");
+        QTest::addColumn<QString>("tileIcon");
+        QTest::addColumn<QString>("summary");
+        QTest::addColumn<bool>("alarm");
+        const int any = Battery::Idle;
+        QTest::newRow("unplugged") << int(Battery::Unplugged) << any << 62 << "" << "battery-level"
+                                   << "Batería · descargando" << false;
+        QTest::newRow("unplugged low") << int(Battery::Unplugged) << any << 15 << "" << "battery-level"
+                                       << "Batería baja" << true;
+        QTest::newRow("fast") << int(Battery::ChargingFast) << any << 67 << "bolt" << "battery"
+                              << "Carga rápida" << false;
+        QTest::newRow("slow, low") << int(Battery::ChargingSlow) << any << 10 << "bolt" << "battery"
+                                   << "Carga lenta" << false;
+        QTest::newRow("draining") << int(Battery::DrainingOnCable) << any << 41 << "alert"
+                                  << "battery-alert" << "Descarga enchufada" << true;
+        QTest::newRow("full") << int(Battery::Full) << any << 98 << "plug" << "battery-full"
+                              << "Llena · en pausa" << false;
+        QTest::newRow("temp") << int(Battery::PausedTemp) << any << 58 << "thermometer"
+                              << "battery-thermo" << "Pausa · temperatura" << false;
+        // Without espresso-charged: the sign of the current, as before.
+        QTest::newRow("no service, charging") << int(Battery::NotManaged) << int(Battery::Charging) << 50
+                                              << "bolt" << "battery" << "Batería · cargando" << false;
+        QTest::newRow("no service, idle") << int(Battery::NotManaged) << int(Battery::Idle) << 50 << ""
+                                          << "battery-level" << "Batería · conectada" << false;
+        QTest::newRow("no service, draining low") << int(Battery::NotManaged) << int(Battery::Discharging)
+                                                  << 12 << "" << "battery-level" << "Batería baja" << true;
+    }
+    void presentation()
+    {
+        QFETCH(int, power);
+        QFETCH(int, fallback);
+        QFETCH(int, level);
+        QFETCH(QString, barIcon);
+        QFETCH(QString, tileIcon);
+        QFETCH(QString, summary);
+        QFETCH(bool, alarm);
+        const Battery::Presentation p =
+            Battery::present(Battery::PowerState(power), Battery::State(fallback), level);
+        QCOMPARE(p.barIcon, barIcon);
+        QCOMPARE(p.tileIcon, tileIcon);
+        QCOMPARE(p.summary, summary);
+        QCOMPARE(p.alarm, alarm);
+        // Every summary fits the quick panel tile (about 21 characters).
+        QVERIFY(p.summary.size() <= 21);
+    }
+
+    // The app follows the daemon's file (replaced with a rename, as the
+    // daemon does) and raises the notice only when the counter grows.
+    void followsTheStateFile()
+    {
+        QTemporaryDir root;
+        writeAttribute(root.path(), "class/power_supply/bat/type", "Battery");
+        writeAttribute(root.path(), "class/power_supply/bat/capacity", "84");
+        const QString dir = root.path() + "/run";
+        QDir().mkpath(dir);
+        const auto publish = [&](const QByteArray &text) {
+            QFile tmp(dir + "/state.tmp");
+            QVERIFY(tmp.open(QIODevice::WriteOnly));
+            tmp.write(text);
+            tmp.close();
+            QVERIFY(::rename(QFile::encodeName(dir + "/state.tmp"), QFile::encodeName(dir + "/state")) == 0);
+        };
+        publish("state=charging_fast\ndischarge_notice=2\n");
+        qputenv("ESPRESSO_SYSFS_ROOT", root.path().toLocal8Bit());
+        qputenv("ESPRESSO_CHARGED_STATE", (dir + "/state").toLocal8Bit());
+        Battery battery;
+        qunsetenv("ESPRESSO_SYSFS_ROOT");
+        qunsetenv("ESPRESSO_CHARGED_STATE");
+        QCOMPARE(int(battery.powerState()), int(Battery::ChargingFast));
+        QCOMPARE(battery.summary(), QStringLiteral("Carga rápida"));
+
+        QSignalSpy notices(&battery, &Battery::dischargeNoticeRaised);
+        publish("state=unplugged\ndischarge_notice=3\n");
+        QTRY_COMPARE(int(battery.powerState()), int(Battery::Unplugged));
+        QCOMPARE(notices.count(), 1); // 2 at start was only the baseline
+        QCOMPARE(battery.barIcon(), QString());
+
+        publish("state=draining_on_cable\ndischarge_notice=3\n");
+        QTRY_COMPARE(int(battery.powerState()), int(Battery::DrainingOnCable));
+        QCOMPARE(notices.count(), 1); // same counter: no new notice
+        QVERIFY(battery.alarm());
+
+        // The service stops (its directory goes) and comes back from 0.
+        QFile::remove(dir + "/state");
+        QTRY_COMPARE(int(battery.powerState()), int(Battery::NotManaged));
+        publish("state=charging_slow\ndischarge_notice=0\n");
+        QTRY_COMPARE(int(battery.powerState()), int(Battery::ChargingSlow));
+        publish("state=unplugged\ndischarge_notice=1\n");
+        QTRY_COMPARE(notices.count(), 2);
     }
 
     void readWithoutBattery()

@@ -7,7 +7,8 @@
 //     (swipe or tap a tab to change);
 //   - an app screen, over the pages, when an app is open (Apps tab);
 //   - the status bar on top and the tab bar at the bottom;
-//   - the quick panel, pulled down from the top edge.
+//   - the quick panel, pulled down from the top edge;
+//   - the discharge notice, over the status bar (hidden while the panel is open).
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -23,6 +24,7 @@ Window {
     property bool startNight: false
     property bool startPanel: false
     property string startApp: ""
+    property bool startNotice: false
 
     width: 1024
     height: 600
@@ -55,6 +57,8 @@ Window {
             openApp(startApp, startApp === "sistema" ? "Sistema" : startApp, "info")
         if (startPanel)
             panel.progress = 1
+        if (startNotice)
+            notice.raise()
     }
 
     // SystemInfo polls every 5 s, only while someone shows its numbers.
@@ -241,6 +245,15 @@ Window {
             objectName: "panel"
             anchors.fill: parent
             onAppRequested: (id, title, icon) => root.openApp(id, title, icon)
+        }
+
+        DischargeNotice {
+            id: notice
+            objectName: "notice"
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.top: parent.top
+            anchors.topMargin: 12
+            covered: panel.progress > 0
         }
     }
 }

@@ -80,6 +80,8 @@ QtObject {
     readonly property color nightIconBackground: "#15171B"
     readonly property color dayDanger: "#FFB4A8"
     readonly property color nightDanger: "#8C625C"
+    readonly property color dayTextOnDanger: "#3A0E08"
+    readonly property color nightNoticeBackground: "#111317"
     readonly property color nightAccent: mix(paletteAccent, nightInkSoft, 0.8)
 
     // Background where there is no photo (and the photo's tint).
@@ -115,7 +117,10 @@ QtObject {
     // dangerous actions waiting for confirmation (power off).
     readonly property color holiday: mix(dayDanger, nightDanger, nightAmount)
     readonly property color danger: mix(dayDanger, nightDanger, nightAmount)
-    readonly property color textOnDanger: "#3A0E08"
+    readonly property color textOnDanger: mix(dayTextOnDanger, nightTextOnAccent, nightAmount)
+    // Notices over the clock (the discharge notice): nearly opaque, so they
+    // read on any photo.
+    readonly property color noticeBackground: mix(alpha(mix(paletteDeep, black, 0.2), 0.92), nightNoticeBackground, nightAmount)
 
     // Type. Outfit (bundled, OFL) for the big numbers, as in the design;
     // Inter (font-inter) for everything else.
