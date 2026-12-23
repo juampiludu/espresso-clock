@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="es">
+<!-- The charger screen's assets, drawn as on the design canvas
+     ("Pantalla de carga" page), white on transparent. export.py renders it
+     with headless Chrome and keeps the alpha channel as masks. Each cell is
+     one asset in its own frame of reference (see export.py). -->
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=Outfit:wght@100..900&display=swap">
+<style>
+body { margin: 0; background: transparent; }
+.cell { position: absolute; width: 400px; height: 200px; }
+.digit { font-family: Outfit; font-weight: 500; font-size: 112px; line-height: 1; letter-spacing: -2px; color: #fff; display: inline-block; }
+.pct { font-family: Outfit; font-weight: 500; font-size: 60px; line-height: 1; color: #fff; display: inline-block; }
+.label { font-family: Inter; font-weight: 500; font-size: 22px; color: #fff; display: inline-block; white-space: nowrap; }
+.group { position: relative; width: 316px; height: 156px; }
+pre { display: none; }
+</style>
+</head>
+<body>
+<div id="cells"></div>
+<pre id="metrics"></pre>
+<script>
+const W = 420, H = 220, COLS = 6;
+const bolt = (rim) => `<svg width="48" height="76" viewBox="0 0 64 100" style="position:absolute;left:126px;top:40px;overflow:visible"><polygon points="40,0 4,58 28,58 22,100 60,40 35,40" fill="#fff" ${rim ? 'stroke="#fff" stroke-width="7" stroke-linejoin="round"' : ''}/></svg>`;
+const alert = (rim) => `<svg width="20" height="76" viewBox="0 0 20 76" style="position:absolute;left:140px;top:40px;overflow:visible">` +
+  (rim ? `<line x1="10" y1="6" x2="10" y2="48" stroke="#fff" stroke-width="20" stroke-linecap="round"/><circle cx="10" cy="68" r="12" fill="#fff"/>`
+       : `<line x1="10" y1="6" x2="10" y2="48" stroke="#fff" stroke-width="11" stroke-linecap="round"/><circle cx="10" cy="68" r="6.5" fill="#fff"/>`) + `</svg>`;
+const thermo = (rim) => `<svg width="40" height="80" viewBox="0 0 40 80" style="position:absolute;left:130px;top:38px;overflow:visible">` +
+  (rim ? `<path d="M14 46 V12 a6 6 0 0 1 12 0 V46 a14 14 0 1 1 -12 0 Z" fill="none" stroke="#fff" stroke-width="13" stroke-linejoin="round"/>`
+       : `<path d="M14 46 V12 a6 6 0 0 1 12 0 V46 a14 14 0 1 1 -12 0 Z" fill="none" stroke="#fff" stroke-width="6" stroke-linejoin="round"/><circle cx="20" cy="58" r="6" fill="#fff"/><line x1="20" y1="58" x2="20" y2="26" stroke="#fff" stroke-width="5" stroke-linecap="round"/>`) + `</svg>`;
+const battery = `<div style="position:absolute;left:0;top:0;width:300px;height:156px;box-sizing:border-box;border:10px solid #fff;border-radius:36px"></div><div style="position:absolute;right:0;top:50px;width:12px;height:56px;background:#fff;border-radius:0 8px 8px 0"></div>`;
+
+const assets = [];
+for (let d = 0; d <= 9; d++) assets.push({ name: 'digit_' + d, html: `<span class="digit">${d}</span>`, glyph: true });
+assets.push({ name: 'percent', html: '<span class="pct">%</span>', glyph: true });
+assets.push({ name: 'battery', html: `<div class="group">${battery}</div>` });
+for (const [n, f] of [['bolt', bolt], ['alert', alert], ['thermo', thermo]]) {
+  assets.push({ name: n + '_rim', html: `<div class="group">${f(true)}</div>` });
+  assets.push({ name: n, html: `<div class="group">${f(false)}</div>` });
+}
+const labels = { fast: 'Carga rápida', slow: 'Carga lenta', draining: 'Se descarga con el cargador', full: 'Batería llena', temp: 'En pausa por temperatura' };
+for (const [k, t] of Object.entries(labels)) assets.push({ name: 'label_' + k, html: `<span class="label">${t}</span>`, glyph: true });
+
+const root = document.getElementById('cells');
+assets.forEach((a, i) => {
+  const cell = document.createElement('div');
+  cell.className = 'cell';
+  cell.style.left = (i % COLS) * W + 'px';
+  cell.style.top = Math.floor(i / COLS) * H + 'px';
+  cell.innerHTML = a.html;
+  root.appendChild(cell);
+  a.cell = cell;
+});
+// The percent row as the canvas lays it out (flex, baseline): where "%" sits.
+const row = document.createElement('div');
+row.className = 'cell';
+row.style.left = '0px';
+row.style.top = Math.ceil(assets.length / COLS) * H + 'px';
+row.innerHTML = '<div style="display:flex;align-items:baseline;gap:4px"><span class="digit" id="rd">0</span><span class="pct" id="rp">%</span></div>';
+root.appendChild(row);
+
+document.fonts.ready.then(() => {
+  const out = { cells: {}, sheet: { w: COLS * W, h: (Math.ceil(assets.length / COLS) + 1) * H } };
+  for (const a of assets) {
+    const c = a.cell.getBoundingClientRect();
+    const el = a.cell.firstElementChild.getBoundingClientRect();
+    out.cells[a.name] = { x: c.left, y: c.top, w: W, h: H, advance: a.glyph ? el.width : 0, height: el.height };
+  }
+  const rd = document.getElementById('rd').getBoundingClientRect();
+  const rp = document.getElementById('rp').getBoundingClientRect();
+  out.percent_dy = rp.top - rd.top;
+  document.getElementById('metrics').textContent = JSON.stringify(out);
+  document.title = 'ready';
+});
+</script>
+</body>
+</html>
