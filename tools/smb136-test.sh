@@ -8,6 +8,8 @@
 #                                 USB 500 mA (0x31 = 0x88)
 #   smb136-test.sh ac 0xe5|0xe6   Samsung's AC sequence with that 0x01 value
 #                                 (0xe5 factory default, 0xe6 Samsung's)
+#   smb136-test.sh detect         Samsung's wall-vs-PC check on STMPE ch6
+#                                 (> 1150 = wall charger); needs kernel r4
 #   smb136-test.sh usb            back to USB 500 mA (0x31 = 0x88)
 #   smb136-test.sh dump           read registers 0x00-0x3f
 #
@@ -73,6 +75,53 @@ ac)
 	done
 	i2cdump -y -r 0x00-0x09 $BUS $ADDR b
 	;;
+detect)
+	# Samsung's ADC_CHECK_1: route the USB switch to the STMPE811 (USB_SEL1
+	# GPIO 154 low, USB_SEL2 GPIO 60 high), read channel 6, put it back.
+	# Needs kernel r4 (no gpio-hogs on those lines).
+	[ "$(vbus)" -ge 4000 ] || { echo "no cable" >&2; exit 1; }
+	c2= c5= adc=
+	for c in /sys/bus/gpio/devices/gpiochip*; do
+		case $(readlink -f "$c") in
+		*48055000.gpio*) c2=$(basename "$c") ;;
+		*4805b000.gpio*) c5=$(basename "$c") ;;
+		esac
+	done
+	for d in /sys/bus/iio/devices/iio:device*; do
+		grep -q stmpe "$d/name" 2>/dev/null && adc=$d
+	done
+	[ -n "$c2" ] && [ -n "$c5" ] && [ -n "$adc" ] ||
+		{ echo "gpio banks or stmpe adc not found" >&2; exit 1; }
+	p1= p2=
+	restore() {
+		[ -n "$p1" ] && kill "$p1" 2>/dev/null
+		[ -n "$p2" ] && kill "$p2" 2>/dev/null
+		wait 2>/dev/null
+		# Back to inputs: the pad pulls route USB to the AP again.
+		gpioget -c "$c5" 26 >/dev/null 2>&1
+		gpioget -c "$c2" 28 >/dev/null 2>&1
+	}
+	trap restore EXIT INT TERM
+	gpioset -c "$c5" 26=0 & p1=$!
+	gpioset -c "$c2" 28=1 & p2=$!
+	sleep 0.2
+	kill -0 "$p1" 2>/dev/null && kill -0 "$p2" 2>/dev/null ||
+		{ echo "could not drive USB_SEL (lines busy: kernel older than r4?)" >&2; exit 1; }
+	sum=0 min=99999 max=0 all=
+	for i in 1 2 3 4 5; do
+		a=$(cat "$adc/in_voltage6_raw")
+		all="$all $a"
+		sum=$((sum + a))
+		[ "$a" -lt "$min" ] && min=$a
+		[ "$a" -gt "$max" ] && max=$a
+		sleep 0.005
+	done
+	restore
+	trap - EXIT INT TERM
+	mean=$(((sum - min - max) / 3))
+	if [ "$mean" -gt 1150 ]; then kind="wall charger (AC)"; else kind="USB port"; fi
+	echo "samples:$all  mean of middle 3: $mean  -> $kind"
+	;;
 usb)
 	w 0x31 0x88
 	echo "0x31=$(r 0x31)"
@@ -81,7 +130,7 @@ dump)
 	i2cdump -y -r 0x00-0x3f $BUS $ADDR b
 	;;
 *)
-	sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+	sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
 	exit 1
 	;;
 esac
