@@ -21,7 +21,11 @@ CacheDirectory=espresso-clock
 ExecStart=/usr/bin/espresso-clock
 Restart=on-failure
 RestartSec=3
-ExecStopPost=/usr/bin/systemctl --no-block start getty@tty1.service
+# Back to the console when the clock stops. --job-mode=fail: during a
+# `systemctl restart` this start (which Conflicts= with us) would replace and
+# cancel the pending restart; with fail it is refused instead, and the "-"
+# ignores that refusal. A plain stop has nothing pending, so getty starts.
+ExecStopPost=-/usr/bin/systemctl --no-block --job-mode=fail start getty@tty1.service
 
 [Install]
 WantedBy=multi-user.target
