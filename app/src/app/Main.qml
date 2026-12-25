@@ -25,6 +25,7 @@ Window {
     property bool startPanel: false
     property string startApp: ""
     property bool startNotice: false
+    property string startDialog: ""
 
     width: 1024
     height: 600
@@ -55,10 +56,19 @@ Window {
         pager.currentIndex = initialPage
         if (startApp !== "")
             openApp(startApp, startApp === "sistema" ? "Sistema" : startApp, "info")
-        if (startPanel)
+        if (startPanel || startDialog !== "")
             panel.progress = 1
+        if (startDialog !== "")
+            dialogDelay.start()
         if (startNotice)
             notice.raise()
+    }
+
+    // The dialog's blur is a still: wait for the night fade to settle first.
+    Timer {
+        id: dialogDelay
+        interval: Theme.animMs * 3
+        onTriggered: panel.askPower(root.startDialog)
     }
 
     // SystemInfo polls every 5 s, only while someone shows its numbers.

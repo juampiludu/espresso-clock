@@ -34,6 +34,8 @@ int main(int argc, char *argv[])
     //   ESPRESSO_PANEL=1       start with the quick panel open
     //   ESPRESSO_APP=<id>      start with an app open (e.g. sistema)
     //   ESPRESSO_NOTICE=1      start with the discharge notice shown
+    //   ESPRESSO_DIALOG=<mode> start with a power dialog open (apagar, reiniciar,
+    //                          avanzado, app, recovery, download)
     //   ESPRESSO_SEED=#rrggbb  pretend the photo suggests this color (Wallpaper)
     engine.setInitialProperties({
         {QStringLiteral("initialPage"), qEnvironmentVariableIntValue("ESPRESSO_PAGE")},
@@ -41,6 +43,7 @@ int main(int argc, char *argv[])
         {QStringLiteral("startPanel"), qEnvironmentVariableIntValue("ESPRESSO_PANEL") != 0},
         {QStringLiteral("startApp"), qEnvironmentVariable("ESPRESSO_APP")},
         {QStringLiteral("startNotice"), qEnvironmentVariableIntValue("ESPRESSO_NOTICE") != 0},
+        {QStringLiteral("startDialog"), qEnvironmentVariable("ESPRESSO_DIALOG")},
     });
 
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app,

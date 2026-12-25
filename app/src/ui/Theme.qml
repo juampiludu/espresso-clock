@@ -120,6 +120,9 @@ QtObject {
     readonly property color textOnDanger: mix(dayTextOnDanger, nightTextOnAccent, nightAmount)
     // Notices over the clock (the discharge notice): nearly opaque, so they
     // read on any photo.
+    // Behind a dialog (FrozenBlur): the blurred screen, darkened toward this.
+    readonly property color dialogDim: mix(mix(paletteDeep, black, 0.35), black, nightAmount)
+    readonly property real dialogDimAmount: 0.55 + 0.05 * nightAmount
     readonly property color noticeBackground: mix(alpha(mix(paletteDeep, black, 0.2), 0.92), nightNoticeBackground, nightAmount)
 
     // Type. Outfit (bundled, OFL) for the big numbers, as in the design;

@@ -4,6 +4,7 @@
 // top edge over everything else:
 //   left:  Wi-Fi and battery pills, and a group of round toggles;
 //   right: brightness and night mode, power, shortcuts.
+// The power buttons open PowerDialog, which asks before doing anything.
 // White-ish (the accent) means active, translucent means inactive. Toggles
 // that a later stage provides are shown dimmed and do nothing yet.
 //
@@ -26,7 +27,9 @@ Item {
     signal appRequested(string id, string title, string icon)
 
     function open() { settle.to = 1; settle.restart() }
-    function close() { settle.to = 0; settle.restart(); armed = "" }
+    function close() { settle.to = 0; settle.restart(); powerDialog.cancel() }
+    // Opens a power dialog: apagar, reiniciar or avanzado (see PowerDialog).
+    function askPower(mode) { powerDialog.show(mode) }
 
     NumberAnimation {
         id: settle
@@ -34,25 +37,6 @@ Item {
         property: "progress"
         duration: Theme.animMs
         easing.type: Theme.easing
-    }
-
-    // Power actions wait for a second tap within 3 s: "off" or "reboot".
-    property string armed: ""
-    Timer {
-        running: panel.armed !== ""
-        interval: 3000
-        onTriggered: panel.armed = ""
-    }
-    function powerTap(action) {
-        if (armed === action) {
-            armed = ""
-            if (action === "off")
-                Power.powerOff()
-            else
-                Power.reboot()
-        } else {
-            armed = action
-        }
     }
 
     readonly property real dragDistance: height * 0.6
@@ -125,7 +109,7 @@ Item {
             place: ""
         }
 
-        // Time and date, and the header buttons.
+        // Time and date, and the settings button.
         Item {
             id: header
             x: 28
@@ -154,18 +138,12 @@ Item {
                     font.weight: Font.Medium
                 }
             }
-            Row {
+            IconButton {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: 6
-                // Edit the panel: Stage 4.7.
-                IconButton { icon: "edit"; flat: true; enabled: false }
-                IconButton { icon: "power"; flat: true; onClicked: panel.powerTap("off") }
-                IconButton {
-                    icon: "settings"
-                    flat: true
-                    onClicked: panel.appRequested("ajustes", "Ajustes", "settings")
-                }
+                icon: "settings"
+                flat: true
+                onClicked: panel.appRequested("ajustes", "Ajustes", "settings")
             }
         }
 
@@ -292,9 +270,7 @@ Item {
                         Text {
                             width: parent.width
                             elide: Text.ElideRight
-                            text: panel.armed === "off" ? "Tocá de nuevo para apagar"
-                                  : panel.armed === "reboot" ? "Tocá de nuevo para reiniciar"
-                                  : "Energía"
+                            text: "Energía"
                             color: Theme.ink
                             font.family: Theme.fontFamily
                             font.pixelSize: Theme.textMd
@@ -303,8 +279,7 @@ Item {
                         Text {
                             width: parent.width
                             elide: Text.ElideRight
-                            text: panel.armed !== "" ? "O esperá para cancelar"
-                                  : Power.available ? "Apagar o reiniciar la tablet" : "logind no disponible"
+                            text: Power.available ? "Apagar o reiniciar la tablet" : "logind no disponible"
                             color: Theme.inkSoft
                             font.family: Theme.fontFamily
                             font.pixelSize: Theme.textXs
@@ -318,25 +293,22 @@ Item {
                         spacing: 14
                         enabled: Power.available
                         IconButton {
+                            objectName: "powerReboot"
                             icon: "restart"
                             size: 60
-                            highlighted: panel.armed === "reboot"
-                            activeColor: Theme.danger
-                            activeInk: Theme.textOnDanger
-                            onClicked: panel.powerTap("reboot")
+                            onClicked: panel.askPower("reiniciar")
                         }
                         IconButton {
+                            objectName: "powerOff"
                             icon: "power"
                             size: 60
-                            highlighted: panel.armed === "off"
-                            activeColor: Theme.danger
-                            activeInk: Theme.textOnDanger
-                            onClicked: panel.powerTap("off")
+                            onClicked: panel.askPower("apagar")
                         }
                         IconButton {
+                            objectName: "powerAdvanced"
                             icon: "more"
                             size: 60
-                            onClicked: panel.appRequested("sistema", "Sistema", "info")
+                            onClicked: panel.askPower("avanzado")
                         }
                     }
                 }
@@ -379,6 +351,24 @@ Item {
                 color: Theme.handle
             }
             TapHandler { onTapped: panel.close() }
+        }
+    }
+
+    // Over the sheet, not inside it: its blur takes a picture of the sheet.
+    PowerDialog {
+        id: powerDialog
+        objectName: "powerDialog"
+        anchors.fill: parent
+        backdropSource: sheet
+        onConfirmed: mode => {
+            if (mode === "apagar")
+                Power.powerOff()
+            else if (mode === "reiniciar")
+                Power.reboot()
+            else if (mode === "app")
+                Power.restartApp()
+            else
+                Power.rebootInto(mode) // recovery or download
         }
     }
 }

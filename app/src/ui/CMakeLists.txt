@@ -1,15 +1,16 @@
 # EspressoClock.Ui: the design system (tokens, fonts, icons) and reusable
 # components. Mostly QML, plus IconProvider (C++), which renders the SVG icons,
-# and FrostProvider (C++), which blurs the photo for the backdrop.
+# and FrostProvider (C++), which blurs the photo for the backdrop. FrozenBlur
+# blurs a still of the screen behind a dialog, once, on the GPU.
 qt_add_library(espresso_ui STATIC)
 
 set_source_files_properties(Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 set(ICONS
-    alert apps arrow-left battery battery-alert battery-full battery-level battery-thermo bolt calendar chevron-left chevron-right clock cloud cloud-off
+    alert apps arrow-left battery battery-alert battery-full battery-level battery-thermo bolt calendar chevron-left chevron-right clock cloud cloud-off download
     drop edit fog gauge image info keyboard lock moon more pin power rain restart
     plug plug-off rotate saver settings snow storm sun sunrise terminal thermometer umbrella weather wifi
-    wifi-off wind
+    wifi-off wind wrench
 )
 list(TRANSFORM ICONS PREPEND "icons/")
 list(TRANSFORM ICONS APPEND ".svg")
@@ -34,6 +35,7 @@ qt_add_qml_module(espresso_ui
         PillSlider.qml
         InfoPill.qml
         Ring.qml
+        FrozenBlur.qml
     RESOURCES
         ${ICONS}
         fonts/Outfit-Variable.ttf
@@ -45,7 +47,7 @@ qt_add_qml_module(espresso_ui
 qt_add_shaders(espresso_ui "espresso_ui_shaders"
     PREFIX "/qt/qml/EspressoClock/Ui"
     GLSL "100es,120,150"
-    FILES shaders/tint.frag shaders/ring.frag
+    FILES shaders/tint.frag shaders/ring.frag shaders/blur.frag shaders/still.frag
 )
 
 target_include_directories(espresso_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

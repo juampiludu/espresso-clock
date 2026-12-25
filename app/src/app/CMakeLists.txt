@@ -10,6 +10,7 @@ qt_add_qml_module(espresso_app
         Main.qml
         QuickPanel.qml
         DischargeNotice.qml
+        PowerDialog.qml
         pages/ClockPage.qml
         pages/WeatherPage.qml
         pages/CalendarPage.qml

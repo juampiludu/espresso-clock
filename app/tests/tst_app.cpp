@@ -45,6 +45,42 @@ private:
     int page() const { return pager()->property("currentIndex").toInt(); }
     qreal panelProgress() const { return panel()->property("progress").toReal(); }
 
+    QObject *powerDialog() const { return m_window->findChild<QObject *>(QStringLiteral("powerDialog")); }
+    QString dialogMode() const { return powerDialog()->property("mode").toString(); }
+
+    // Walks the visual tree: a Repeater's delegates are not QObject children,
+    // so findChild() misses them.
+    static QQuickItem *findItem(QQuickItem *root, const QString &name)
+    {
+        if (root->objectName() == name)
+            return root;
+        for (QQuickItem *child : root->childItems())
+            if (QQuickItem *found = findItem(child, name))
+                return found;
+        return nullptr;
+    }
+
+    // Taps the middle of the item named `name`, once it is visible.
+    void tapItem(const QString &name)
+    {
+        QQuickItem *item = findItem(m_window->contentItem(), name);
+        QVERIFY2(item, qPrintable(name));
+        QTRY_VERIFY2(item->isVisible(), qPrintable(name));
+        const QPoint center = item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint();
+        swipe(center, center, 1);
+    }
+
+    // Opens the quick panel and checks that logind is there (the power
+    // buttons are disabled without it).
+    void openPanelForPower()
+    {
+        panel()->setProperty("progress", 1.0);
+        auto *off = m_window->findChild<QQuickItem *>(QStringLiteral("powerOff"));
+        QVERIFY(off);
+        if (!off->isEnabled())
+            QSKIP("no logind on this machine: the power buttons are disabled");
+    }
+
     // A finger moving from `from` to `to` in `steps` moves, ~60 Hz.
     void swipe(QPoint from, QPoint to, int steps = 12)
     {
@@ -61,6 +97,7 @@ private slots:
     {
         publish("state=charging_fast\ndischarge_notice=0\n");
         qputenv("ESPRESSO_CHARGED_STATE", (m_run.path() + "/state").toLocal8Bit());
+        qputenv("ESPRESSO_DRY_POWER", "1"); // Power only logs what it would do
         m_touch = QTest::createTouchDevice();
         m_engine = new QQmlApplicationEngine;
         m_engine->addImageProvider(QStringLiteral("icon"), new IconProvider);
@@ -146,6 +183,49 @@ private slots:
         QTRY_VERIFY(noticeShown());
         publish("state=charging_fast\ndischarge_notice=1\n");
         QTRY_VERIFY(!noticeShown());
+    }
+
+    // Power never acts on one tap: each button opens its dialog, and only the
+    // dialog's action button does anything.
+    void powerOffAsksFirst()
+    {
+        openPanelForPower();
+        tapItem(QStringLiteral("powerOff"));
+        QTRY_COMPARE(dialogMode(), QStringLiteral("apagar"));
+        QTest::ignoreMessage(QtInfoMsg, "Power: PowerOff (dry run)");
+        tapItem(QStringLiteral("dialogConfirm"));
+        QTRY_COMPARE(dialogMode(), QString());
+    }
+
+    void tapOutsideCancels()
+    {
+        openPanelForPower();
+        tapItem(QStringLiteral("powerReboot"));
+        QTRY_COMPARE(dialogMode(), QStringLiteral("reiniciar"));
+        swipe({40, 560}, {40, 560}, 1); // far from the dialog's content
+        QTRY_COMPARE(dialogMode(), QString());
+        QCOMPARE(panelProgress(), 1.0); // the panel stays open
+    }
+
+    void advancedLeadsToItsOwnDialog()
+    {
+        openPanelForPower();
+        tapItem(QStringLiteral("powerAdvanced"));
+        QTRY_COMPARE(dialogMode(), QStringLiteral("avanzado"));
+        tapItem(QStringLiteral("advanced_download"));
+        QTRY_COMPARE(dialogMode(), QStringLiteral("download"));
+        QTest::ignoreMessage(QtInfoMsg, "Power: SetRebootParameter download, then Reboot (dry run)");
+        tapItem(QStringLiteral("dialogConfirm"));
+        QTRY_COMPARE(dialogMode(), QString());
+    }
+
+    void closingThePanelClosesTheDialog()
+    {
+        openPanelForPower();
+        tapItem(QStringLiteral("powerAdvanced"));
+        QTRY_COMPARE(dialogMode(), QStringLiteral("avanzado"));
+        QMetaObject::invokeMethod(panel(), "close");
+        QTRY_COMPARE(dialogMode(), QString());
     }
 };
 

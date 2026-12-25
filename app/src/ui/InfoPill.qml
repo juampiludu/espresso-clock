@@ -2,7 +2,7 @@
 //
 // A glass pill with an icon circle, a title and a subtitle (Wi-Fi, battery,
 // shortcuts in the quick panel). The circle shows the accent when `active`,
-// the danger color when `alarm`.
+// the danger color when `alarm`. `chevron` adds a > for rows that lead on.
 import QtQuick
 
 Rectangle {
@@ -14,6 +14,7 @@ Rectangle {
     property bool active: false
     property bool alarm: false
     property bool deepCircle: false
+    property bool chevron: false
 
     signal clicked()
 
@@ -44,8 +45,8 @@ Rectangle {
     Column {
         anchors.left: circle.right
         anchors.leftMargin: 12
-        anchors.right: parent.right
-        anchors.rightMargin: 16
+        anchors.right: pill.chevron ? next.left : parent.right
+        anchors.rightMargin: pill.chevron ? 8 : 16
         anchors.verticalCenter: parent.verticalCenter
         spacing: 2
         Text {
@@ -66,6 +67,17 @@ Rectangle {
             font.family: Theme.fontFamily
             font.pixelSize: Theme.textXs
         }
+    }
+
+    Icon {
+        id: next
+        visible: pill.chevron
+        anchors.right: parent.right
+        anchors.rightMargin: 20
+        anchors.verticalCenter: parent.verticalCenter
+        name: "chevron-right"
+        size: 22
+        color: Theme.inkSoft
     }
 
     TapHandler {
