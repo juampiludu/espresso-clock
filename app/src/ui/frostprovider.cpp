@@ -83,13 +83,15 @@ QImage FrostProvider::frost(const QImage &photo, const QSize &out)
                      .convertToFormat(QImage::Format_RGB32);
 
     // Dithering: add the same small offset to the three channels of a pixel,
-    // triangular between -2 and +2 levels (the sum of two uniform numbers), so
-    // it reads as a fine grain and not as colored speckles.
+    // triangular between -kGrain and +kGrain levels (the sum of two uniform
+    // numbers, so small offsets are the common ones), so it reads as a fine
+    // grain and not as colored speckles.
     for (int y = 0; y < big.height(); ++y) {
         auto *line = reinterpret_cast<QRgb *>(big.scanLine(y));
         for (int x = 0; x < big.width(); ++x) {
             const quint32 h = hash(quint32(x), quint32(y));
-            const int n = (int(h & 0xff) + int((h >> 8) & 0xff) - 255) / 64; // -3..3, mostly -1..1
+            const int sum = int(h & 0xff) + int((h >> 8) & 0xff) - 255; // -255..255
+            const int n = (sum * kGrain + (sum < 0 ? -127 : 127)) / 255; // rounded
             const QRgb p = line[x];
             line[x] = qRgb(std::clamp(qRed(p) + n, 0, 255),
                            std::clamp(qGreen(p) + n, 0, 255),

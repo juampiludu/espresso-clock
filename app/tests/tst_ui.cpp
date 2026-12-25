@@ -157,7 +157,7 @@ private slots:
                 lo = std::min(lo, g);
                 hi = std::max(hi, g);
             }
-        QVERIFY2(hi - lo <= 12, qPrintable(QStringLiteral("grey spread %1..%2").arg(lo).arg(hi)));
+        QVERIFY2(hi - lo <= 2 * FrostProvider::kGrain + 6, qPrintable(QStringLiteral("grey spread %1..%2").arg(lo).arg(hi)));
         QVERIFY(lo > 100 && hi < 155);
     }
 
@@ -172,8 +172,9 @@ private slots:
         const QImage out = FrostProvider::frost(photo, QSize(1024, 600));
         const QColor left = out.pixelColor(40, 300);
         const QColor right = out.pixelColor(984, 300);
-        QVERIFY(qAbs(left.red() - 200) <= 4 && qAbs(left.blue() - 40) <= 4);
-        QVERIFY(qAbs(right.blue() - 200) <= 4 && qAbs(right.red() - 40) <= 4);
+        const int tolerance = FrostProvider::kGrain + 2;
+        QVERIFY(qAbs(left.red() - 200) <= tolerance && qAbs(left.blue() - 40) <= tolerance);
+        QVERIFY(qAbs(right.blue() - 200) <= tolerance && qAbs(right.red() - 40) <= tolerance);
         // ...and the seam turns into a wide, soft gradient.
         const QColor mid = out.pixelColor(512, 300);
         QVERIFY(qAbs(mid.red() - mid.blue()) < 40);
