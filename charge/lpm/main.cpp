@@ -1,4 +1,5 @@
-// espresso-lpm: the charger screen (4.5b step 3). The bootloader starts the
+// espresso-lpm: the charger screen (4.5b step 3; v2 with the time and the
+// time to full, 2026-12-25). The bootloader starts the
 // kernel with lpm_boot=1 when a charger powers the tablet on; an initramfs
 // hook runs this program before the rootfs is mounted. It charges with the
 // same core as espresso-charged, shows the level for a few seconds, then
@@ -24,6 +25,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <ctime>
 #include <string>
 
 #include <fcntl.h>
@@ -77,6 +79,27 @@ hw::Fd open_keys(int64_t wait_ms)
         ::usleep(200 * 1000);
     } while (hw::monotonic_ms() < until);
     return hw::Fd();
+}
+
+// The local time, from the RTC (the kernel copies it at boot: hctosys) and
+// /etc/localtime, which the initramfs carries (espresso-lpm.files). An RTC
+// that was never set (before 2025) shows no time rather than a wrong one.
+struct LocalTime {
+    int hour = -1, minute = -1;
+    int64_t next_minute_ms = 60000;  // from now
+};
+LocalTime local_time()
+{
+    timespec ts{};
+    ::clock_gettime(CLOCK_REALTIME, &ts);
+    LocalTime t;
+    t.next_minute_ms = (60 - ts.tv_sec % 60) * 1000 - ts.tv_nsec / 1000000;
+    tm parts{};
+    if (localtime_r(&ts.tv_sec, &parts) && parts.tm_year + 1900 >= 2025) {
+        t.hour = parts.tm_hour;
+        t.minute = parts.tm_min;
+    }
+    return t;
 }
 
 void finish(Exit e, bool initramfs)
@@ -158,8 +181,8 @@ int main(int argc, char** argv)
     int64_t power_down_at = -1, unplugged_since = -1;
     bool long_handled = false, lit_at_press = false, vol_up = false, vol_down = false;
     bool lit = false;
-    int capacity = -1, drawn_capacity = -2;
-    charge::PowerState drawn_state{};
+    int capacity = -1;
+    lpm::Screen drawn{-2};
     Exit exit = Exit::Signal;
 
     for (;;) {
@@ -198,14 +221,17 @@ int main(int argc, char** argv)
         }
 
         // The screen: on for a while after start or a key, dark otherwise.
+        const LocalTime clock = local_time();
         if (have_display) {
             if (now < show_until) {
-                if (!lit || capacity != drawn_capacity || loop.state.power != drawn_state) {
-                    lpm::draw_charger_screen(display.canvas(), assets, std::max(capacity, 0),
-                                             loop.state.power);
+                const lpm::Screen screen{std::max(capacity, 0), loop.state.power,
+                                         loop.state.minutes_to_full, clock.hour, clock.minute};
+                if (!lit || screen.capacity != drawn.capacity || screen.state != drawn.state ||
+                    screen.minutes_to_full != drawn.minutes_to_full ||
+                    screen.minute != drawn.minute || screen.hour != drawn.hour) {
+                    lpm::draw_charger_screen(display.canvas(), assets, screen);
                     display.present();
-                    drawn_capacity = capacity;
-                    drawn_state = loop.state.power;
+                    drawn = screen;
                 }
                 if (!lit)
                     lit = display.on(kBrightness);
@@ -217,7 +243,7 @@ int main(int argc, char** argv)
 
         int64_t wake = next_tick;
         if (lit)
-            wake = std::min(wake, show_until);
+            wake = std::min({wake, show_until, now + clock.next_minute_ms});
         if (power_down_at >= 0 && !long_handled)
             wake = std::min(wake, power_down_at + kLongMs);
         if (unplugged_since >= 0)

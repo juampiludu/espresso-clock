@@ -1,5 +1,7 @@
 #include "charge_core.h"
 
+#include <algorithm>
+#include <cmath>
 #include <sstream>
 
 namespace charge {
@@ -182,6 +184,38 @@ void track_power(State& s, const Facts& f, bool fast, bool charge_enable,
         s.power = fast ? PowerState::ChargingFast : PowerState::ChargingSlow;
 }
 
+// Time to full, only while the battery really charges. The average restarts
+// whenever the setup changes (the state grace), so the estimate never mixes
+// the currents of two setups.
+void track_eta(State& s, const Facts& f, const Config& cfg)
+{
+    const Battery& b = f.battery;
+    const bool charging =
+        s.power == PowerState::ChargingFast || s.power == PowerState::ChargingSlow;
+    if (!charging || !b.ok || b.charge_full_mah <= 0 || b.charge_now_mah < 0) {
+        s.eta_last_ms = -1;
+        s.minutes_to_full = -1;
+        return;
+    }
+    if (s.eta_last_ms < 0 || f.now_ms - s.regime_since < cfg.state_grace_ms) {
+        s.eta_current_ma = b.current_ma;
+        s.eta_since = f.now_ms;
+    } else {
+        const double dt = double(f.now_ms - s.eta_last_ms);
+        const double alpha = 1.0 - std::exp(-dt / double(cfg.eta_tau_ms));
+        s.eta_current_ma += alpha * (b.current_ma - s.eta_current_ma);
+    }
+    s.eta_last_ms = f.now_ms;
+
+    s.minutes_to_full = -1;
+    if (f.now_ms - s.eta_since < cfg.eta_warmup_ms || s.eta_current_ma <= cfg.charging_ma)
+        return;
+    const int remaining = std::max(0, b.charge_full_mah - b.charge_now_mah);
+    const double minutes = std::ceil(remaining * 60.0 / s.eta_current_ma);
+    if (minutes <= cfg.eta_max_min)
+        s.minutes_to_full = int(minutes);
+}
+
 }  // namespace
 
 const char* power_state_name(PowerState p)
@@ -279,6 +313,7 @@ Decision decide(const Facts& f, const State& in, const Config& cfg)
     track_notice(s, f, charging_on, cfg);
     // Fast once the chip is confirmed in HC; an unreadable read keeps it.
     track_power(s, f, s.expect_hc, a.charge_enable, cfg);
+    track_eta(s, f, cfg);
     a.poweroff = track_low(s, f, cfg);
     a.next_tick_ms = s.cable ? cfg.tick_cable_ms : cfg.tick_idle_ms;
     return {s, a};
@@ -310,6 +345,7 @@ std::string format_status(const Facts& f, const State& s)
     if (f.battery.ok)
         out << "capacity=" << f.battery.capacity << '\n'
             << "current_ma=" << f.battery.current_ma << '\n';
+    out << "minutes_to_full=" << s.minutes_to_full << '\n';
     out << "discharge_notice=" << s.notice_seq << '\n';
     return out.str();
 }

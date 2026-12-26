@@ -12,12 +12,15 @@ int main(int argc, char** argv)
     using charge::PowerState;
     const struct {
         const char* name;
-        int capacity;
-        PowerState state;
+        lpm::Screen screen;
     } cases[] = {
-        {"fast-67", 67, PowerState::ChargingFast}, {"slow-34", 34, PowerState::ChargingSlow},
-        {"draining-41", 41, PowerState::DrainingOnCable}, {"full-100", 100, PowerState::Full},
-        {"paused-temp-58", 58, PowerState::PausedTemp}, {"fast-5", 5, PowerState::ChargingFast},
+        {"fast-40", {40, PowerState::ChargingFast, 70, 22, 16}},
+        {"slow-34", {34, PowerState::ChargingSlow, 320, 3, 42}},
+        {"fast-12-no-eta", {12, PowerState::ChargingFast, -1, 7, 5}},
+        {"full-100", {100, PowerState::Full, -1, 9, 30}},
+        {"draining-41", {41, PowerState::DrainingOnCable, -1, 14, 58}},
+        {"paused-temp-58", {58, PowerState::PausedTemp, -1, 16, 20}},
+        {"fast-90", {90, PowerState::ChargingFast, 34, 22, 16}},
     };
     lpm::Assets assets;
     if (!assets.load())
@@ -25,7 +28,7 @@ int main(int argc, char** argv)
     std::vector<uint32_t> px(1024 * 600);
     for (const auto& k : cases) {
         const lpm::Canvas c{px.data(), 1024, 600, 1024};
-        lpm::draw_charger_screen(c, assets, k.capacity, k.state);
+        lpm::draw_charger_screen(c, assets, k.screen);
         const std::string path = dir + "/lpm-" + k.name + ".ppm";
         FILE* f = std::fopen(path.c_str(), "wb");
         if (!f)

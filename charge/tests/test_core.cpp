@@ -550,6 +550,75 @@ void test_state_weak_source_is_slow()
     CHECK(t.state.power == PowerState::ChargingSlow);
 }
 
+// ---- time to full -------------------------------------------------------
+
+void test_eta_only_after_the_current_settles()
+{
+    Sim t;
+    t.bat.current_ma = 700;
+    t.bat.charge_now_mah = 2700;
+    t.bat.charge_full_mah = 3100;
+    t.plug(CableKind::Ac);
+    t.run(30000);
+    CHECK(t.state.power == PowerState::ChargingFast);
+    CHECK(t.state.minutes_to_full == -1);  // still in the grace period
+    t.run(60000);
+    CHECK(t.state.minutes_to_full == -1);  // averaging, not shown yet
+    t.run(120000);
+    CHECK(t.state.minutes_to_full == 35);  // 400 mAh at 700 mA: 34.3, rounded up
+}
+
+void test_eta_stretches_as_the_current_falls()
+{
+    Sim t;
+    t.bat.current_ma = 700;
+    t.bat.charge_now_mah = 2700;
+    t.bat.charge_full_mah = 3100;
+    t.plug(CableKind::Ac);
+    t.run(240000);
+    CHECK(t.state.minutes_to_full == 35);
+    t.bat.current_ma = 200;  // the charger's constant-voltage phase
+    t.run(30000);
+    const int soon = t.state.minutes_to_full;
+    CHECK(soon > 35 && soon < 120);  // averaged: no jump
+    t.run(1800000);
+    CHECK(t.state.minutes_to_full >= 118 && t.state.minutes_to_full <= 120);
+}
+
+void test_eta_only_while_charging()
+{
+    Sim t;
+    t.bat.current_ma = -200;  // a PC that cannot keep up
+    t.bat.charge_now_mah = 2000;
+    t.bat.charge_full_mah = 3100;
+    t.plug(CableKind::Usb);
+    t.run(600000);
+    CHECK(t.state.power == PowerState::DrainingOnCable);
+    CHECK(t.state.minutes_to_full == -1);
+
+    Sim full;
+    full.bat = {true, 100, 300, 50, 3100, 3100};
+    full.plug(CableKind::Ac);
+    full.run(600000);
+    CHECK(full.state.power == PowerState::Full);
+    CHECK(full.state.minutes_to_full == -1);
+
+    Sim gone;
+    gone.bat = {true, 60, 300, 700, 1900, 3100};
+    gone.plug(CableKind::Ac);
+    gone.run(600000);
+    CHECK(gone.state.minutes_to_full > 0);
+    gone.unplug();
+    gone.bat.current_ma = -400;
+    gone.step();
+    CHECK(gone.state.minutes_to_full == -1);
+
+    Sim blind;  // a gauge without charge_now / charge_full
+    blind.plug(CableKind::Ac);
+    blind.run(600000);
+    CHECK(blind.state.minutes_to_full == -1);
+}
+
 void test_status_text()
 {
     Sim t;
@@ -561,6 +630,7 @@ void test_status_text()
     CHECK(s.find("mode=hc\n") != std::string::npos);
     CHECK(s.find("charging=on\n") != std::string::npos);
     CHECK(s.find("discharge_notice=0\n") != std::string::npos);
+    CHECK(s.find("minutes_to_full=-1\n") != std::string::npos);  // no gauge data here
     t.unplug();
     t.step();
     const std::string u = format_status(t.facts(), t.state);
@@ -603,6 +673,9 @@ int main()
     test_state_held_on_a_pc_that_cannot_keep_up();
     test_state_paused_by_temperature();
     test_state_weak_source_is_slow();
+    test_eta_only_after_the_current_settles();
+    test_eta_stretches_as_the_current_falls();
+    test_eta_only_while_charging();
     test_status_text();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);

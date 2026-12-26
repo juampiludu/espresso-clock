@@ -250,6 +250,11 @@ charge::Battery read_battery()
     b.capacity = *cap;
     b.temp_dc = *temp;
     b.current_ma = *cur / 1000;
+    // µAh; optional (only the time-to-full estimate needs them).
+    if (const auto now = parse_int(read_line(dir / "charge_now")))
+        b.charge_now_mah = *now / 1000;
+    if (const auto full = parse_int(read_line(dir / "charge_full")))
+        b.charge_full_mah = *full / 1000;
     return b;
 }
 

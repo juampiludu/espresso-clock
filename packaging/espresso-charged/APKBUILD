@@ -5,7 +5,7 @@
 #   pmbootstrap build --arch armv7 --src=$PWD/charge espresso-charged
 pkgname=espresso-charged
 pkgver=0.1.0
-pkgrel=8
+pkgrel=9
 pkgdesc="Charge manager and charger screen for the SMB136 charger of the Galaxy Tab 2 7.0"
 url="https://github.com/juampiludu/espresso-clock"
 arch="armv7"
@@ -36,6 +36,7 @@ package() {
 
 	# The charger screen in initramfs-extra: mkinitfs (its apk trigger watches
 	# /usr/share/mkinitfs) rebuilds it on the tablet when this package changes.
+	# The file list carries /etc/localtime too: the screen shows the local time.
 	install -Dm755 "$srcdir"/90-espresso-lpm.sh \
 		"$pkgdir"/usr/share/mkinitfs/hooks-extra/90-espresso-lpm.sh
 	install -Dm644 "$srcdir"/espresso-lpm.files \
@@ -47,6 +48,6 @@ sha512sums="
 3de75a879f770152abb7060dffdcc7edbbe07ef2ffac41bb8a4e69c8d43bb9af59d08dc3bf9cfc29e9d4ba052840b746a2eaa5431bc3e1aff94b6d4c29bab198  espresso-charged.service
 09e8169800cf6b7eeb2e75b67513b1bb437c847abe0af6b41ef6c5d0760f8e238d21c4192cc22b9d81ac48f41610f6485be8a254e67b14920fb2cf5d15b3ede2  80-espresso-charged.preset
 4c1e217db6b5be41550df5aee66ba10c38414c07beaa884263a4c071d05028204cf6a1685cae6bec6d31d9deed81c7495c00a425c1543aa873d90c18f5961e1f  90-espresso-lpm.sh
-10427d3c8fa2c005383b2f226fe7bc9fc4be755793d237fa369ed691102936022837f69f3052de73e67bbbdbda47c43025aeb34c9bbc847e2eb2706361d43441  espresso-lpm.files
+c8709c9526db7a2225fe443c5933d611c5d194282015b1f3f9486c97162d1ef49182730cae45f762ea199049a997463e4dce9daac5e560e97e7849497485a80a  espresso-lpm.files
 b553897619b2486081d3fe9e8d904438405cd9b22e6cd5597050561ed611cfe081f42192fae2535154763d1004c85a79c5ca2756baffb3813b5822f9da9a44e7  espresso-lpm.modules
 "

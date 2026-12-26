@@ -38,6 +38,10 @@ struct Battery {
     int capacity = 0;    // %
     int temp_dc = 0;     // tenths of °C
     int current_ma = 0;  // average, + = charging
+    // The gauge's own idea of the (worn) battery: -1 when unreadable. Only the
+    // time-to-full estimate uses them.
+    int charge_now_mah = -1;
+    int charge_full_mah = -1;
 };
 
 struct Facts {
@@ -81,6 +85,15 @@ struct Config {
     // Off until the charger screen (espresso-lpm) exists: before that, a
     // poweroff on a cable just boots the OS again.
     bool poweroff_on_cable = false;
+
+    // Time to full: (charge_full - charge_now) / the average charging current.
+    // The average is exponential with this time constant, so a short dip does
+    // not jump the estimate and the current's fall near full stretches it.
+    int64_t eta_tau_ms = 180000;
+    // Shown only after the current has settled this long (counted after the
+    // state grace); before that, no estimate.
+    int64_t eta_warmup_ms = 120000;
+    int eta_max_min = 24 * 60;  // longer than this: no estimate
 
     int64_t tick_cable_ms = 2000;
     int64_t tick_idle_ms = 60000;
@@ -127,6 +140,12 @@ struct State {
     int regime = -1;  // cable setup the current is judged against (see track_power)
     int64_t regime_since = 0;
     bool draining = false;  // current_avg verdict, with a dead band
+
+    // Time to full (track_eta): -1 while not charging or not known yet.
+    double eta_current_ma = 0;  // exponential average of the charging current
+    int64_t eta_last_ms = -1;   // last sample; -1: not averaging
+    int64_t eta_since = 0;      // the average started here
+    int minutes_to_full = -1;
 };
 
 struct Actions {
