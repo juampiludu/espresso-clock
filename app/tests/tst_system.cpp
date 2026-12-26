@@ -213,8 +213,11 @@ private slots:
         // format_status of espresso-charged, as on the tablet.
         const Battery::Managed m = Battery::parseState(
             "state=draining_on_cable\ncable=ac\nmode=hc\nweak=0\ncharging=on\n"
-            "capacity=41\ncurrent_ma=-212\ndischarge_notice=3\n");
+            "capacity=41\ncurrent_ma=-212\nminutes_to_full=-1\ndischarge_notice=3\n");
         QVERIFY(m.valid);
+        QCOMPARE(m.minutesToFull, -1);
+        QCOMPARE(Battery::parseState("state=charging_fast\nminutes_to_full=35\n").minutesToFull, 35);
+        QCOMPARE(Battery::parseState("state=charging_fast\nminutes_to_full=x\n").minutesToFull, -1);
         QCOMPARE(int(m.power), int(Battery::DrainingOnCable));
         QCOMPARE(m.dischargeNotice, 3L);
         QCOMPARE(int(Battery::parseState("state=full\n").power), int(Battery::Full));
@@ -231,44 +234,63 @@ private slots:
         QTest::addColumn<int>("power");
         QTest::addColumn<int>("fallback");
         QTest::addColumn<int>("level");
+        QTest::addColumn<int>("minutes");
         QTest::addColumn<QString>("barIcon");
         QTest::addColumn<QString>("tileIcon");
         QTest::addColumn<QString>("summary");
         QTest::addColumn<bool>("alarm");
         const int any = Battery::Idle;
-        QTest::newRow("unplugged") << int(Battery::Unplugged) << any << 62 << "" << "battery-level"
+        QTest::newRow("unplugged") << int(Battery::Unplugged) << any << 62 << -1 << "" << "battery-level"
                                    << "Batería · descargando" << false;
-        QTest::newRow("unplugged low") << int(Battery::Unplugged) << any << 15 << "" << "battery-level"
+        QTest::newRow("unplugged low") << int(Battery::Unplugged) << any << 15 << -1 << "" << "battery-level"
                                        << "Batería baja" << true;
-        QTest::newRow("fast") << int(Battery::ChargingFast) << any << 67 << "bolt" << "battery"
+        QTest::newRow("fast") << int(Battery::ChargingFast) << any << 67 << -1 << "bolt" << "battery"
                               << "Carga rápida" << false;
-        QTest::newRow("slow, low") << int(Battery::ChargingSlow) << any << 10 << "bolt" << "battery"
+        QTest::newRow("slow, low") << int(Battery::ChargingSlow) << any << 10 << -1 << "bolt" << "battery"
                                    << "Carga lenta" << false;
-        QTest::newRow("draining") << int(Battery::DrainingOnCable) << any << 41 << "alert"
+        QTest::newRow("draining") << int(Battery::DrainingOnCable) << any << 41 << -1 << "alert"
                                   << "battery-alert" << "Descarga enchufada" << true;
-        QTest::newRow("full") << int(Battery::Full) << any << 98 << "plug" << "battery-full"
+        QTest::newRow("full") << int(Battery::Full) << any << 98 << -1 << "plug" << "battery-full"
                               << "Llena · en pausa" << false;
-        QTest::newRow("temp") << int(Battery::PausedTemp) << any << 58 << "thermometer"
+        QTest::newRow("temp") << int(Battery::PausedTemp) << any << 58 << -1 << "thermometer"
                               << "battery-thermo" << "Pausa · temperatura" << false;
+        // The time to full, only while charging.
+        QTest::newRow("fast, 35 min") << int(Battery::ChargingFast) << any << 70 << 35 << "bolt" << "battery"
+                                      << "Llena en 35 min" << false;
+        QTest::newRow("fast, 68 min") << int(Battery::ChargingFast) << any << 40 << 68 << "bolt" << "battery"
+                                      << "Llena en 1 h 10 min" << false;
+        QTest::newRow("slow, 5 h 19") << int(Battery::ChargingSlow) << any << 20 << 319 << "bolt" << "battery"
+                                      << "Lenta · 5 h 20 min" << false;
+        QTest::newRow("fast, 179 min") << int(Battery::ChargingFast) << any << 20 << 179 << "bolt" << "battery"
+                                       << "Llena en 3 h" << false;
+        QTest::newRow("fast, almost") << int(Battery::ChargingFast) << any << 99 << 3 << "bolt" << "battery"
+                                      << "Casi llena" << false;
+        QTest::newRow("slow, almost") << int(Battery::ChargingSlow) << any << 90 << 0 << "bolt" << "battery"
+                                      << "Lenta · casi llena" << false;
+        QTest::newRow("draining ignores minutes") << int(Battery::DrainingOnCable) << any << 41 << 30 << "alert"
+                                                  << "battery-alert" << "Descarga enchufada" << true;
+        QTest::newRow("full ignores minutes") << int(Battery::Full) << any << 100 << 30 << "plug"
+                                              << "battery-full" << "Llena · en pausa" << false;
         // Without espresso-charged: the sign of the current, as before.
-        QTest::newRow("no service, charging") << int(Battery::NotManaged) << int(Battery::Charging) << 50
+        QTest::newRow("no service, charging") << int(Battery::NotManaged) << int(Battery::Charging) << 50 << -1
                                               << "bolt" << "battery" << "Batería · cargando" << false;
-        QTest::newRow("no service, idle") << int(Battery::NotManaged) << int(Battery::Idle) << 50 << ""
+        QTest::newRow("no service, idle") << int(Battery::NotManaged) << int(Battery::Idle) << 50 << -1 << ""
                                           << "battery-level" << "Batería · conectada" << false;
         QTest::newRow("no service, draining low") << int(Battery::NotManaged) << int(Battery::Discharging)
-                                                  << 12 << "" << "battery-level" << "Batería baja" << true;
+                                                  << 12 << -1 << "" << "battery-level" << "Batería baja" << true;
     }
     void presentation()
     {
         QFETCH(int, power);
         QFETCH(int, fallback);
         QFETCH(int, level);
+        QFETCH(int, minutes);
         QFETCH(QString, barIcon);
         QFETCH(QString, tileIcon);
         QFETCH(QString, summary);
         QFETCH(bool, alarm);
         const Battery::Presentation p =
-            Battery::present(Battery::PowerState(power), Battery::State(fallback), level);
+            Battery::present(Battery::PowerState(power), Battery::State(fallback), level, minutes);
         QCOMPARE(p.barIcon, barIcon);
         QCOMPARE(p.tileIcon, tileIcon);
         QCOMPARE(p.summary, summary);

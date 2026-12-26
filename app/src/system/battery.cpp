@@ -87,7 +87,8 @@ void Battery::update(const Reading &next, const Managed &managed)
         m_noticeSeen = true;
     }
 
-    const Presentation shown = present(m_managed.power, classify(m_reading), m_reading.level);
+    const Presentation shown =
+        present(m_managed.power, classify(m_reading), m_reading.level, m_managed.minutesToFull);
     const bool presentationDiffers = shown.barIcon != m_presentation.barIcon
         || shown.tileIcon != m_presentation.tileIcon || shown.summary != m_presentation.summary
         || shown.alarm != m_presentation.alarm;
@@ -174,6 +175,10 @@ Battery::Managed Battery::parseState(const QByteArray &text)
             }
         } else if (key == "discharge_notice") {
             managed.dischargeNotice = value.toLong();
+        } else if (key == "minutes_to_full") {
+            bool ok = false;
+            const int minutes = value.toInt(&ok);
+            managed.minutesToFull = ok && minutes >= 0 ? minutes : -1;
         }
     }
     // A word this app does not know yet: behave as without the service.
@@ -182,11 +187,33 @@ Battery::Managed Battery::parseState(const QByteArray &text)
     return managed;
 }
 
-Battery::Presentation Battery::present(PowerState power, State fallback, int level)
+QString Battery::duration(int minutes)
+{
+    if (minutes < 60)
+        return QStringLiteral("%1 min").arg(minutes);
+    minutes = (minutes + 2) / 5 * 5;
+    if (minutes % 60 == 0)
+        return QStringLiteral("%1 h").arg(minutes / 60);
+    return QStringLiteral("%1 h %2 min").arg(minutes / 60).arg(minutes % 60);
+}
+
+Battery::Presentation Battery::present(PowerState power, State fallback, int level,
+                                       int minutesToFull)
 {
     // Canvas "Batería en la app (4.5b, paso 4)": the six states. Short texts:
     // the quick panel tile leaves ~135 px, about 21 characters of Inter 13 px.
+    // While charging, the daemon's time to full replaces the state's name
+    // ("Llena en 1 h 10 min" is 116 px; "Completa en …" would not fit).
     const bool low = level >= 0 && level <= kLowLevel;
+    if ((power == ChargingFast || power == ChargingSlow) && minutesToFull >= 0) {
+        const bool almost = level >= 99 || minutesToFull < 1;
+        QString text;
+        if (power == ChargingFast)
+            text = almost ? QStringLiteral("Casi llena") : QStringLiteral("Llena en ") + duration(minutesToFull);
+        else
+            text = almost ? QStringLiteral("Lenta · casi llena") : QStringLiteral("Lenta · ") + duration(minutesToFull);
+        return {QStringLiteral("bolt"), QStringLiteral("battery"), text, false};
+    }
     switch (power) {
     case ChargingFast:
         return {QStringLiteral("bolt"), QStringLiteral("battery"), QStringLiteral("Carga rápida"), false};

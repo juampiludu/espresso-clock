@@ -56,6 +56,7 @@ public:
         bool valid = false;
         PowerState power = NotManaged;
         long dischargeNotice = 0; // grows each time a notice is due
+        int minutesToFull = -1;   // the daemon's estimate while charging; -1: none
     };
     struct Presentation {
         QString barIcon;  // next to the level in the status bar; empty: none
@@ -80,7 +81,11 @@ public:
     static Reading read(const QString &sysfsRoot);
     static State classify(const Reading &reading);
     static Managed parseState(const QByteArray &text);
-    static Presentation present(PowerState power, State fallback, int level);
+    static Presentation present(PowerState power, State fallback, int level,
+                                int minutesToFull = -1);
+    // "35 min", "1 h 10 min", "3 h": exact under an hour, then rounded to
+    // 5 minutes (as the charger screen), so the text does not move each minute.
+    static QString duration(int minutes);
 
 signals:
     void levelChanged();
