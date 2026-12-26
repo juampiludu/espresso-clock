@@ -34,17 +34,20 @@ QtObject {
     property color paletteAccent: palette.accent
     property color paletteOnAccent: palette.onAccent
     property color paletteDeep: palette.deep
+    property color paletteSlider: palette.slider
     onPaletteChanged: {
         paletteFade.stop()
         accentFade.to = palette.accent
         onAccentFade.to = palette.onAccent
         deepFade.to = palette.deep
+        sliderFade.to = palette.slider
         paletteFade.start()
     }
     readonly property ParallelAnimation paletteFade: ParallelAnimation {
         ColorAnimation { id: accentFade; target: theme; property: "paletteAccent"; duration: theme.fadeMs * 2 }
         ColorAnimation { id: onAccentFade; target: theme; property: "paletteOnAccent"; duration: theme.fadeMs * 2 }
         ColorAnimation { id: deepFade; target: theme; property: "paletteDeep"; duration: theme.fadeMs * 2 }
+        ColorAnimation { id: sliderFade; target: theme; property: "paletteSlider"; duration: theme.fadeMs * 2 }
     }
 
     // 0 = day, 1 = night, animated whenever `night` changes.
@@ -99,6 +102,9 @@ QtObject {
     readonly property color chip: mix(alpha(paletteAccent, 0.20), alpha(white, 0.08), nightAmount)
     // Active and selected things, and what is drawn on them.
     readonly property color accent: mix(paletteAccent, nightAccent, nightAmount)
+    // Slider fills: the palette's tertiary hue, dimmed at night as the accent.
+    // The icon on them stays textOnAccent (tst_ui checks the contrast).
+    readonly property color sliderFill: mix(paletteSlider, mix(paletteSlider, nightInkSoft, 0.8), nightAmount)
     // Not "onAccent": QML would read that name as the change handler of "accent".
     readonly property color textOnAccent: mix(paletteOnAccent, nightTextOnAccent, nightAmount)
     // The big clock (user, 2026-12-19; canvas "Propuesta · hora en color de

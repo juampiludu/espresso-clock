@@ -11,7 +11,8 @@
 // canvas). Every color the UI shows comes from these three, plus white text:
 //   accent   - active and selected things (tab pill, toggles, slider fill);
 //   onAccent - text and icons drawn on the accent;
-//   deep     - dark background and scrim tint.
+//   deep     - dark background and scrim tint;
+//   slider   - slider fills: the accent's tertiary (ColorScience::tertiary).
 class Palette
 {
     Q_GADGET
@@ -21,6 +22,7 @@ class Palette
     Q_PROPERTY(QColor accent MEMBER accent CONSTANT)
     Q_PROPERTY(QColor onAccent MEMBER onAccent CONSTANT)
     Q_PROPERTY(QColor deep MEMBER deep CONSTANT)
+    Q_PROPERTY(QColor slider MEMBER slider CONSTANT)
 
 public:
     QString id;
@@ -28,6 +30,7 @@ public:
     QColor accent;
     QColor onAccent;
     QColor deep;
+    QColor slider;
 
     bool operator==(const Palette &other) const { return id == other.id; }
 };

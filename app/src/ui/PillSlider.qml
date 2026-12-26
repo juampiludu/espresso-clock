@@ -45,7 +45,7 @@ Rectangle {
         height: parent.height
         width: parent.height + slider.fraction * (parent.width - parent.height)
         radius: height / 2
-        color: Theme.accent
+        color: Theme.sliderFill
         Behavior on width { enabled: !area.pressed; NumberAnimation { duration: 120 } }
     }
 

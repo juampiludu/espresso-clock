@@ -39,17 +39,50 @@ Oklch toOklch(const QColor &color)
     return {L, std::hypot(A, B), h};
 }
 
-QColor fromOklch(const Oklch &color)
+namespace {
+struct LinearRgb {
+    double r, g, b;
+};
+
+LinearRgb toLinearRgb(const Oklch &color)
 {
     const double A = color.C * std::cos(qDegreesToRadians(color.h));
     const double B = color.C * std::sin(qDegreesToRadians(color.h));
     const double l = std::pow(color.L + 0.3963377774 * A + 0.2158037573 * B, 3);
     const double m = std::pow(color.L - 0.1055613458 * A - 0.0638541728 * B, 3);
     const double s = std::pow(color.L - 0.0894841775 * A - 1.2914855480 * B, 3);
-    return QColor::fromRgbF(
-        float(fromLinear(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s)),
-        float(fromLinear(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s)),
-        float(fromLinear(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s)));
+    return {4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+            -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+            -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s};
+}
+
+QColor encode(const LinearRgb &c)
+{
+    return QColor::fromRgbF(float(fromLinear(c.r)), float(fromLinear(c.g)), float(fromLinear(c.b)));
+}
+} // namespace
+
+QColor fromOklch(const Oklch &color)
+{
+    return encode(toLinearRgb(color));
+}
+
+QColor fromOklchInGamut(const Oklch &color)
+{
+    constexpr double kSlack = 0.0005;
+    const auto fits = [](double v) { return v >= -kSlack && v <= 1 + kSlack; };
+    for (double c = color.C; c > 0; c -= 0.002) {
+        const LinearRgb rgb = toLinearRgb({color.L, c, color.h});
+        if (fits(rgb.r) && fits(rgb.g) && fits(rgb.b))
+            return encode(rgb);
+    }
+    return encode(toLinearRgb({color.L, 0, color.h}));
+}
+
+QColor tertiary(const QColor &accent)
+{
+    const Oklch a = toOklch(accent);
+    return fromOklchInGamut({0.74, std::clamp(a.C, 0.02, 0.09), std::fmod(a.h + 60, 360)});
 }
 
 double luminance(const QColor &color)

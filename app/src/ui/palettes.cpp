@@ -8,8 +8,9 @@ namespace {
 // were tuned by eye. tst_ui checks every contrast against WCAG AAA (7:1).
 Palette make(const char *id, const char *name, const char *accent, const char *onAccent, const char *deep)
 {
-    return {QString::fromLatin1(id), QString::fromUtf8(name), QColor(QLatin1StringView(accent)),
-            QColor(QLatin1StringView(onAccent)), QColor(QLatin1StringView(deep))};
+    const QColor a(QLatin1StringView{accent});
+    return {QString::fromLatin1(id), QString::fromUtf8(name), a, QColor(QLatin1StringView(onAccent)),
+            QColor(QLatin1StringView(deep)), ColorScience::tertiary(a)};
 }
 
 // Below this chroma a color reads as grey.

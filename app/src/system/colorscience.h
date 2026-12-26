@@ -21,6 +21,16 @@ struct Oklch {
 Oklch toOklch(const QColor &color);
 // Back to sRGB; channels outside the gamut are clipped.
 QColor fromOklch(const Oklch &color);
+// Back to sRGB keeping L and h: the chroma is lowered until the color fits
+// the gamut (clipping instead would shift the hue and the lightness).
+QColor fromOklchInGamut(const Oklch &color);
+
+// The palette's second color, for slider fills (canvas "Slider: color
+// secundario", user 2026-12-25: One UI paints them in another hue than the
+// accent). Material's tertiary: the accent's hue plus 60 degrees, a little
+// darker and calmer (L 0.74, C at most 0.09, at least 0.02 so Grafito keeps
+// a trace of color).
+QColor tertiary(const QColor &accent);
 
 // Relative luminance and contrast ratio as defined by WCAG 2.x (1..21).
 double luminance(const QColor &color);

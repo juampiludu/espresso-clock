@@ -37,7 +37,25 @@ private slots:
             // WCAG AAA for normal text is 7:1.
             QVERIFY2(ColorScience::contrast(p.onAccent, p.accent) >= 7.0, qPrintable(p.id));
             QVERIFY2(ColorScience::contrast(Qt::white, p.deep) >= 7.0, qPrintable(p.id));
+            // The slider's icon is drawn in onAccent on the tertiary fill: an
+            // icon, not text, needs 3:1 (WCAG 1.4.11); keep a margin.
+            QVERIFY2(ColorScience::contrast(p.onAccent, p.slider) >= 4.5, qPrintable(p.id));
         }
+    }
+
+    void tertiaryTurnsTheHue()
+    {
+        for (const Palette &p : Palettes::all()) {
+            const ColorScience::Oklch a = ColorScience::toOklch(p.accent);
+            const ColorScience::Oklch t = ColorScience::toOklch(p.slider);
+            QVERIFY2(qAbs(t.L - 0.74) < 0.01, qPrintable(p.id));
+            if (p.id != QLatin1String("grafito")) // nearly grey: its hue is noise
+                QVERIFY2(ColorScience::hueDistance(t.h, a.h + 60) < 4, qPrintable(p.id));
+        }
+        // An sRGB corner cannot hold C 0.09 at L 0.74 in every hue: the
+        // chroma gives way, the hue stays.
+        const QColor c = ColorScience::fromOklchInGamut({0.74, 0.3, 140});
+        QVERIFY(ColorScience::hueDistance(ColorScience::toOklch(c).h, 140) < 2);
     }
 
     void pickSnapsToTheNearestPalette_data()
