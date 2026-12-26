@@ -2,8 +2,11 @@
 // write is made of assets that exist, and the screen draws in every state
 // without touching memory it should not (run under ASan too).
 #include "draw.h"
+#include "splash.h"
 
+#include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -79,6 +82,29 @@ int main()
             for (int m : {-1, 45, 600})
                 lpm::draw_charger_screen(c, assets, {cap, static_cast<PowerState>(st), m, 23, 59});
     lpm::draw_charger_screen(c, assets, {50, PowerState::ChargingFast, 30, -1, -1});  // no clock
+
+    // The splash: the logo centred on black (only in builds that carry it;
+    // a stride wider than the width, as fbdev may have, stays untouched).
+    lpm::Mask logo;
+    if (lpm::load_logo(logo)) {
+        std::vector<uint32_t> fb(1040 * 600, 0xDEADBEEF);
+        lpm::draw_splash({fb.data(), 1024, 600, 1040}, logo);
+        int x0 = 1024, x1 = -1, y0 = 600, y1 = -1;
+        for (int y = 0; y < 600; y++)
+            for (int x = 0; x < 1024; x++)
+                if (fb[size_t(y) * 1040 + x]) {
+                    x0 = std::min(x0, x), x1 = std::max(x1, x);
+                    y0 = std::min(y0, y), y1 = std::max(y1, y);
+                }
+        CHECK(std::abs((x0 + x1) - 1023) <= logo.w / 8);  // ink roughly centred
+        CHECK(std::abs((y0 + y1) - 599) <= logo.h / 4);
+        CHECK(x0 >= (1024 - logo.w) / 2 && x1 < (1024 + logo.w) / 2 + 1);
+        CHECK(fb[1024] == 0xDEADBEEF && fb[1039] == 0xDEADBEEF);  // padding
+        const uint32_t white = fb[size_t((y0 + y1) / 2) * 1040 + (x0 + x1) / 2];
+        CHECK((white >> 16 & 0xFF) == (white & 0xFF));  // gray: r = b
+    } else {
+        std::puts("lpm assets: no logo in this build, splash not tested");
+    }
 
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);

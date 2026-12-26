@@ -1,6 +1,8 @@
-// Renders the charger screen to PPM files on the PC, one per state:
+// Renders the charger screen to PPM files on the PC, one per state, and
+// the boot splash (if this build carries the logo):
 //   preview_lpm <out-dir>
 #include "draw.h"
+#include "splash.h"
 
 #include <cstdio>
 #include <string>
@@ -26,13 +28,12 @@ int main(int argc, char** argv)
     if (!assets.load())
         return 1;
     std::vector<uint32_t> px(1024 * 600);
-    for (const auto& k : cases) {
-        const lpm::Canvas c{px.data(), 1024, 600, 1024};
-        lpm::draw_charger_screen(c, assets, k.screen);
-        const std::string path = dir + "/lpm-" + k.name + ".ppm";
+    const lpm::Canvas c{px.data(), 1024, 600, 1024};
+    const auto write = [&](const std::string& name) {
+        const std::string path = dir + "/" + name + ".ppm";
         FILE* f = std::fopen(path.c_str(), "wb");
         if (!f)
-            return 1;
+            return false;
         std::fprintf(f, "P6\n1024 600\n255\n");
         for (uint32_t p : px) {
             const unsigned char rgb[3] = {static_cast<unsigned char>(p >> 16),
@@ -40,7 +41,18 @@ int main(int argc, char** argv)
                                           static_cast<unsigned char>(p)};
             std::fwrite(rgb, 1, 3, f);
         }
-        std::fclose(f);
+        return std::fclose(f) == 0;
+    };
+    for (const auto& k : cases) {
+        lpm::draw_charger_screen(c, assets, k.screen);
+        if (!write(std::string("lpm-") + k.name))
+            return 1;
+    }
+    lpm::Mask logo;
+    if (lpm::load_logo(logo)) {
+        lpm::draw_splash(c, logo);
+        if (!write("splash"))
+            return 1;
     }
     return 0;
 }

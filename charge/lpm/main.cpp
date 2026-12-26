@@ -13,11 +13,14 @@
 //   unplugged for 3 s       power off
 //
 //   espresso-lpm --initramfs   from the hook: power off and reboot for real
+//   espresso-lpm --splash      draw the boot logo on the console framebuffer
+//                              and exit (splash.h; its own initramfs hook)
 //   espresso-lpm               test run in the OS (stop the clock app and
 //                              espresso-charged first): the exits above are
 //                              only logged, then the program ends
 #include "draw.h"
 #include "loop.h"
+#include "splash.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -127,12 +130,14 @@ void finish(Exit e, bool initramfs)
 
 int main(int argc, char** argv)
 {
-    bool initramfs = false;
+    bool initramfs = false, splash = false;
     for (int i = 1; i < argc; i++) {
         if (std::string(argv[i]) == "--initramfs") {
             initramfs = true;
+        } else if (std::string(argv[i]) == "--splash") {
+            splash = true;
         } else {
-            std::fprintf(stderr, "usage: %s [--initramfs]\n", argv[0]);
+            std::fprintf(stderr, "usage: %s [--initramfs | --splash]\n", argv[0]);
             return 2;
         }
     }
@@ -140,6 +145,8 @@ int main(int argc, char** argv)
         std::fprintf(stderr, "not a Galaxy Tab 2 (espresso): refusing to run\n");
         return 1;
     }
+    if (splash)
+        return lpm::show_splash() ? 0 : 1;
     std::error_code ec;
     if (!initramfs && std::filesystem::exists("/run/espresso-charged", ec)) {
         std::fprintf(stderr, "espresso-charged is running: stop it first\n");
@@ -290,6 +297,10 @@ int main(int argc, char** argv)
         }
     }
 
+    // Booting on: the logo goes on the console framebuffer, which the panel
+    // shows as soon as this program lets go of it.
+    if (initramfs && exit == Exit::Boot)
+        lpm::show_splash();
     // Leaving: back to the state the OS (and espresso-charged) expects.
     if (exit == Exit::Boot || exit == Exit::Signal) {
         loop.release_ta_en();

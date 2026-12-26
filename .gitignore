@@ -32,3 +32,6 @@ __pycache__/
 build/
 .qmlls.ini
 .vscode/
+
+# Samsung artwork extracted from the stock firmware (charge/lpm/assets/stock_logo.py)
+charge/lpm/private/
