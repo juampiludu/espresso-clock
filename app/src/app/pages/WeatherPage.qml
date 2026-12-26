@@ -46,16 +46,22 @@ Item {
             height: parent.height
             spacing: Theme.spacing
 
+            // As tall as its content, as on the canvas (padding 18 / 22): a
+            // fixed height let a taller font push the last line onto the edge.
             Card {
                 id: now
                 width: parent.width
-                height: 210
+                height: nowColumn.implicitHeight + 36
                 radius: 36
                 Column {
-                    anchors.fill: parent
-                    anchors.margins: 20
+                    id: nowColumn
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.leftMargin: 22
+                    anchors.rightMargin: 22
                     anchors.topMargin: 18
-                    spacing: 8
+                    spacing: 0
 
                     // Fresh: where and when. Stale: how old, in a pill.
                     Item {
@@ -103,6 +109,7 @@ Item {
                             }
                         }
                     }
+                    Item { width: 1; height: 10 } // padding would shift the centred children
                     Row {
                         spacing: 16
                         Rectangle {
@@ -118,16 +125,18 @@ Item {
                                 color: Theme.textOnAccent
                             }
                         }
-                        Text {
+                        // CSS line-height 1: a 78 px box, not Outfit's natural
+                        // 99 px line (FixedHeight did not shrink it).
+                        Figure {
                             anchors.verticalCenter: parent.verticalCenter
+                            height: 78
+                            verticalAlignment: Text.AlignVCenter
                             text: Weather.temperature + "°"
-                            color: Theme.ink
-                            font.family: Theme.displayFamily
-                            font.pixelSize: 76
-                            font.weight: Font.Medium
+                            font.pixelSize: 78
                         }
                     }
                     Text {
+                        topPadding: 10
                         text: Weather.condition
                         color: Theme.ink
                         font.family: Theme.fontFamily
@@ -135,6 +144,7 @@ Item {
                         font.weight: Font.DemiBold
                     }
                     Text {
+                        topPadding: 2
                         text: "Sensación " + Weather.feelsLike + "° · Máx " + Weather.high + "° · Mín " + Weather.low + "°"
                         color: Theme.inkSoft
                         font.family: Theme.fontFamily
