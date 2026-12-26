@@ -92,6 +92,7 @@ Window {
     // The flip hides behind a quick fade instead of spinning.
     Item {
         id: screen
+        objectName: "screen"
         anchors.fill: parent
         transformOrigin: Item.Center
         rotation: Orientation.upsideDown ? 180 : 0

@@ -158,6 +158,55 @@ private slots:
         QTRY_COMPARE(panelProgress(), 0.0);
     }
 
+    // An open panel closes with a swipe up anywhere: over empty space, over
+    // a card and over a button (user, 2026-12-25: only the handle worked).
+    void swipeUpClosesThePanel_data()
+    {
+        QTest::addColumn<QPoint>("from");
+        QTest::newRow("empty space") << QPoint(512, 540);
+        QTest::newRow("battery pill") << QPoint(390, 242);
+        QTest::newRow("toggle grid") << QPoint(260, 385);
+        QTest::newRow("energy card") << QPoint(640, 340);
+    }
+    void swipeUpClosesThePanel()
+    {
+        QFETCH(QPoint, from);
+        swipe({512, 12}, {512, 12}, 1);
+        QTRY_COMPARE(panelProgress(), 1.0);
+        swipe(from, from - QPoint(0, 300));
+        QTRY_COMPARE(panelProgress(), 0.0);
+    }
+    void mouseSwipeUpClosesThePanel_data() { swipeUpClosesThePanel_data(); }
+    void mouseSwipeUpClosesThePanel()
+    {
+        QFETCH(QPoint, from);
+        swipe({512, 12}, {512, 12}, 1);
+        QTRY_COMPARE(panelProgress(), 1.0);
+        QTest::mousePress(m_window, Qt::LeftButton, {}, from);
+        for (int i = 1; i <= 12; ++i) {
+            QTest::qWait(16);
+            QTest::mouseMove(m_window, from - QPoint(0, 25 * i));
+        }
+        QTest::mouseRelease(m_window, Qt::LeftButton, {}, from - QPoint(0, 300));
+        QTRY_COMPARE(panelProgress(), 0.0);
+    }
+
+    // With the tablet upside down the whole UI turns 180°: the panel must
+    // still open with a pull down and close with a swipe up, as the user
+    // sees them (user, 2026-12-25: on the tablet only the handle closed it).
+    void upsideDownPanelFollowsTheUser()
+    {
+        QQuickItem *screen = findItem(m_window->contentItem(), QStringLiteral("screen"));
+        QVERIFY(screen);
+        screen->setRotation(180);
+        QTRY_COMPARE(screen->rotation(), 180.0);
+        const auto flip = [](QPoint p) { return QPoint(1024 - p.x(), 600 - p.y()); };
+        swipe(flip({512, 20}), flip({512, 420}));
+        QTRY_COMPARE(panelProgress(), 1.0);
+        swipe(flip({512, 540}), flip({512, 240}));
+        QTRY_COMPARE(panelProgress(), 0.0);
+    }
+
     // The discharge notice comes from the charge manager's counter. Its
     // button sits over the panel's pull strip: a tap there must close the
     // notice, not open the panel.
@@ -205,6 +254,18 @@ private slots:
         swipe({40, 560}, {40, 560}, 1); // far from the dialog's content
         QTRY_COMPARE(dialogMode(), QString());
         QCOMPARE(panelProgress(), 1.0); // the panel stays open
+    }
+
+    void swipeUpClosesAfterACanceledDialog()
+    {
+        openPanelForPower();
+        tapItem(QStringLiteral("powerReboot"));
+        QTRY_COMPARE(dialogMode(), QStringLiteral("reiniciar"));
+        swipe({40, 560}, {40, 560}, 1);
+        QTRY_COMPARE(dialogMode(), QString());
+        QTRY_VERIFY(!powerDialog()->property("visible").toBool());
+        swipe({512, 540}, {512, 240});
+        QTRY_COMPARE(panelProgress(), 0.0);
     }
 
     void advancedLeadsToItsOwnDialog()

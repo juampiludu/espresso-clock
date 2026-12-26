@@ -85,9 +85,14 @@ Item {
         DragHandler {
             target: null
             xAxis.enabled: false
-            onTranslationChanged: {
-                if (active)
-                    panel.progress = Math.max(0, Math.min(1, 1 + translation.y / panel.dragDistance))
+            // translation is in scene coordinates, which the upside-down UI
+            // inverts; measure the drag in the panel's own coordinates.
+            onCentroidChanged: {
+                if (!active)
+                    return
+                const now = panel.mapFromItem(null, centroid.scenePosition)
+                const start = panel.mapFromItem(null, centroid.scenePressPosition)
+                panel.progress = Math.max(0, Math.min(1, 1 + (now.y - start.y) / panel.dragDistance))
             }
             onActiveChanged: {
                 if (!active)
