@@ -5,7 +5,7 @@
 # this: the charger screen draws the logo itself when it boots on. So does a
 # debug boot (pmos.debug-shell), which wants the text.
 case " $(cat /proc/cmdline) " in
-*" lpm_boot=1 "* | *" pmos.debug-shell "*) exit 0 ;;
+*" lpm_boot=1 "* | *" androidboot.mode=rtc_alarm "* | *" pmos.debug-shell "*) exit 0 ;;
 esac
 [ -x /usr/bin/espresso-lpm ] || exit 0
 

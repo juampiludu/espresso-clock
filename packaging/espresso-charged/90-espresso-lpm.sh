@@ -1,11 +1,13 @@
 #!/bin/sh
 # initramfs hook (hooks-extra): the charger screen. When a charger powers the
-# tablet on, the bootloader adds lpm_boot=1 to the cmdline; then espresso-lpm
+# tablet on, the bootloader adds lpm_boot=1 to the cmdline; a power-off with
+# the charger in restarts marked androidboot.mode=rtc_alarm (kernel patch
+# 0014; the tablet has no other alarm boot). In both cases espresso-lpm
 # charges and shows the level until a long press of power boots on, or the
 # cable goes away and it powers off. Any other boot goes on untouched, and so
 # does this one if anything is missing (fail open).
 case " $(cat /proc/cmdline) " in
-*" lpm_boot=1 "*) ;;
+*" lpm_boot=1 "* | *" androidboot.mode=rtc_alarm "*) ;;
 *) exit 0 ;;
 esac
 [ -x /usr/bin/espresso-lpm ] || exit 0

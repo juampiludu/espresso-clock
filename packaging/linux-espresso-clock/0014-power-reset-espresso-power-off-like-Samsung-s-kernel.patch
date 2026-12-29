@@ -1,0 +1,199 @@
+From: juampiludu <juanzakka@gmail.com>
+Subject: [PATCH] power: reset: espresso: power off like Samsung's kernel
+
+On power-off, write Samsung's "POFF" command and power-off flag to the SAR
+handshake words, as stock did (board-espresso.c, espresso_reboot_call). With
+a charger plugged in (TA_nCONNECTED, GPIO 32, low) restart instead, so the
+tablet can show its charger screen: mainline powered off and stayed off until
+the power button was pressed. Stock restarted into the Sbl's charger mode;
+from here that hung with a lit, black panel, so ask for an "alarm" boot, a
+normal boot marked androidboot.mode=rtc_alarm, which the initramfs hook of
+espresso-charged turns into the charger screen. The charger line comes from
+a new samsung,espresso-charger-detect node in the espresso device tree.
+
+diff --git a/arch/arm/boot/dts/ti/omap/omap4-samsung-espresso-common.dtsi b/arch/arm/boot/dts/ti/omap/omap4-samsung-espresso-common.dtsi
+--- a/arch/arm/boot/dts/ti/omap/omap4-samsung-espresso-common.dtsi
++++ b/arch/arm/boot/dts/ti/omap/omap4-samsung-espresso-common.dtsi
+@@ -27,6 +27,17 @@
+ 		#address-cells = <1>;
+ 	};
+ 
++	/*
++	 * TA_nCONNECTED: low while a charger is plugged in. Power-off reads it
++	 * to restart into the bootloader's charger mode instead, as stock did
++	 * (drivers/power/reset/espresso-reboot.c). The pad keeps the
++	 * bootloader's GPIO mux.
++	 */
++	charger-detect {
++		compatible = "samsung,espresso-charger-detect";
++		ta-nconnected-gpios = <&gpio2 0 GPIO_ACTIVE_LOW>; /* GPIO_32 */
++	};
++
+ 	i2c-gpio5 {
+ 		compatible = "i2c-gpio";
+ 		pinctrl-names = "default";
+diff --git a/drivers/power/reset/Kconfig b/drivers/power/reset/Kconfig
+--- a/drivers/power/reset/Kconfig
++++ b/drivers/power/reset/Kconfig
+@@ -103,7 +103,9 @@
+ 	  Samsung's bootloader on the Galaxy Tab 2 (espresso7, espresso10)
+ 	  reads a flag and a command from OMAP4 SAR RAM after a warm reset.
+ 	  Without them it treats a reboot as a power-off. Say Y to write
+-	  them at the end of every restart (normal, recovery or download).
++	  them at the end of every restart (normal, recovery or download),
++	  and Samsung's power-off words at power-off; with a charger plugged
++	  in, power-off restarts into the initramfs' charger screen.
+ 
+ config POWER_RESET_GPIO
+ 	bool "GPIO power-off driver"
+diff --git a/drivers/power/reset/espresso-reboot.c b/drivers/power/reset/espresso-reboot.c
+--- a/drivers/power/reset/espresso-reboot.c
++++ b/drivers/power/reset/espresso-reboot.c
+@@ -15,13 +15,26 @@
+  * off and the other CPU stopped. A restart handler with a priority above the
+  * machine's own (128, arm_restart_nb) runs right there, writes the words and
+  * returns NOTIFY_DONE so the OMAP warm reset runs next.
++ *
++ * Power-off: the words say "POFF" with the power-off flag, as in Samsung's
++ * kernel. With a charger plugged in (TA_nCONNECTED, GPIO 32, low) the tablet
++ * restarts instead, as stock did, so it can show its charger screen. Stock
++ * asked the Sbl for its charger mode (POFF, lpm_boot=1); from here that ended
++ * in a hang with a lit, black panel. So this asks for an "alarm" boot: the Sbl
++ * boots as usual and only says androidboot.mode=rtc_alarm on the cmdline, which
++ * the initramfs takes as "show the charger screen". Nothing else uses it.
++ * The charger line comes from the samsung,espresso-charger-detect node; without
++ * it a power-off always powers off.
+  */
+ 
+ #include <linux/bits.h>
++#include <linux/gpio/consumer.h>
+ #include <linux/init.h>
+ #include <linux/io.h>
++#include <linux/mod_devicetable.h>
+ #include <linux/notifier.h>
+ #include <linux/of.h>
++#include <linux/platform_device.h>
+ #include <linux/printk.h>
+ #include <linux/reboot.h>
+ #include <linux/string.h>
+@@ -30,29 +43,97 @@
+ 
+ #define ESPRESSO_FLAG_NORMAL	BIT(0)
+ #define ESPRESSO_FLAG_RECOVERY	BIT(1)
++#define ESPRESSO_FLAG_POWER_OFF	BIT(4)
+ #define ESPRESSO_FLAG_DOWNLOAD	BIT(5)
++#define ESPRESSO_FLAG_ALARM	BIT(8)	/* androidboot.mode=rtc_alarm */
+ 
+ /* "RESE": the first four bytes of Samsung's "RESET", read as a LE word. */
+ #define ESPRESSO_CMD_RESET	0x45534552
++/* "POFF", as a LE word. */
++#define ESPRESSO_CMD_POFF	0x46464F50
+ 
+ static void __iomem *boot_cfg;
++static struct gpio_desc *ta_nconnected;	/* active low: 1 = charger in */
++static bool charger_at_power_off;
++static bool powering_off;
++
++static void espresso_write_handshake(u32 cmd, u32 flag)
++{
++	writel(cmd, boot_cfg);
++	writel(flag, boot_cfg + 4);
++}
+ 
+ static int espresso_reboot_handler(struct sys_off_data *data)
+ {
+ 	const char *cmd = data->cmd;
+ 	u32 flag = ESPRESSO_FLAG_NORMAL;
+ 
+-	if (cmd && !strcmp(cmd, "recovery"))
++	/* A power-off turned into a restart for the charger screen. */
++	if (powering_off)
++		flag = ESPRESSO_FLAG_ALARM;
++	else if (cmd && !strcmp(cmd, "recovery"))
+ 		flag = ESPRESSO_FLAG_RECOVERY;
+ 	else if (cmd && !strcmp(cmd, "download"))
+ 		flag = ESPRESSO_FLAG_DOWNLOAD;
+ 
+-	writel(ESPRESSO_CMD_RESET, boot_cfg);
+-	writel(flag, boot_cfg + 4);
++	espresso_write_handshake(ESPRESSO_CMD_RESET, flag);
++
++	return NOTIFY_DONE;
++}
+ 
++/* Still allowed to sleep: read the charger line here. */
++static int espresso_power_off_prepare(struct sys_off_data *data)
++{
++	if (ta_nconnected)
++		charger_at_power_off = gpiod_get_value_cansleep(ta_nconnected) > 0;
++	pr_info("espresso-reboot: power off, %s\n",
++		charger_at_power_off ? "charger in: restarting into the charger screen"
++				     : "no charger");
+ 	return NOTIFY_DONE;
+ }
+ 
++/*
++ * Last step, interrupts off and the other CPU stopped (the same place as the
++ * restart handler). Ahead of the PMIC's own handler (twl6030 DEVOFF).
++ */
++static int espresso_power_off_handler(struct sys_off_data *data)
++{
++	if (charger_at_power_off) {
++		powering_off = true;
++		do_kernel_restart(NULL);	/* does not return: OMAP warm reset */
++	}
++	espresso_write_handshake(ESPRESSO_CMD_POFF, ESPRESSO_FLAG_POWER_OFF);
++	return NOTIFY_DONE;
++}
++
++static int espresso_charger_detect_probe(struct platform_device *pdev)
++{
++	struct gpio_desc *gpio;
++
++	gpio = devm_gpiod_get(&pdev->dev, "ta-nconnected", GPIOD_IN);
++	if (IS_ERR(gpio))
++		return dev_err_probe(&pdev->dev, PTR_ERR(gpio), "TA_nCONNECTED\n");
++	ta_nconnected = gpio;
++	dev_info(&pdev->dev, "charger %s\n",
++		 gpiod_get_value_cansleep(gpio) > 0 ? "in" : "out");
++	return 0;
++}
++
++static const struct of_device_id espresso_charger_detect_of_match[] = {
++	{ .compatible = "samsung,espresso-charger-detect" },
++	{ }
++};
++
++static struct platform_driver espresso_charger_detect_driver = {
++	.probe = espresso_charger_detect_probe,
++	.driver = {
++		.name = "espresso-charger-detect",
++		.of_match_table = espresso_charger_detect_of_match,
++		.suppress_bind_attrs = true,
++	},
++};
++builtin_platform_driver(espresso_charger_detect_driver);
++
+ static int __init espresso_reboot_init(void)
+ {
+ 	struct sys_off_handler *handler;
+@@ -74,7 +155,18 @@
+ 		return PTR_ERR(handler);
+ 	}
+ 
+-	pr_info("espresso-reboot: bootloader reboot handshake armed\n");
++	/* Power-off: without these a power-off still works, as mainline's. */
++	handler = register_sys_off_handler(SYS_OFF_MODE_POWER_OFF_PREPARE,
++					   SYS_OFF_PRIO_HIGH,
++					   espresso_power_off_prepare, NULL);
++	if (IS_ERR(handler))
++		pr_warn("espresso-reboot: no power-off prepare handler\n");
++	else if (IS_ERR(register_sys_off_handler(SYS_OFF_MODE_POWER_OFF,
++						 SYS_OFF_PRIO_HIGH,
++						 espresso_power_off_handler, NULL)))
++		pr_warn("espresso-reboot: no power-off handler\n");
++
++	pr_info("espresso-reboot: bootloader reboot and power-off handshake armed\n");
+ 	return 0;
+ }
+ device_initcall(espresso_reboot_init);
