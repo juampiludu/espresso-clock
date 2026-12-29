@@ -1,0 +1,114 @@
+#!/bin/sh
+# espresso-bootlog: one line when the system starts and one when it shuts
+# down cleanly, in /var/lib/espresso-bootlog/log (4.5b step 7). Samsung's
+# bootloader decides each start from state the kernel left behind, and the
+# results looked random: this keeps the facts of every start and every end
+# side by side.
+#
+#   espresso-bootlog start          (the service, at boot)
+#   espresso-bootlog end            (the service, at shutdown)
+#   espresso-bootlog note "<text>"  what you are about to do, before a test
+#   espresso-bootlog show           print the log
+#
+# A start line holds what the bootloader passed (only the keys below: the
+# cmdline also carries the serial number and other device identifiers, so
+# for everything else only the key names are kept), the cable and the
+# battery. An end line says whether systemd was rebooting or powering off.
+# A start with no end before it means the previous boot never shut down
+# cleanly (hang, hard reset, battery); prev_last_seen is then the time of
+# its last journal entry. A charger screen that powers off without booting
+# never reaches this system and leaves no line.
+set -u
+set -f
+
+LOG_DIR=/var/lib/espresso-bootlog
+LOG=$LOG_DIR/log
+# The Sbl's decision, and the settings it read from PARAM's param.blk.
+KEEP="bootmode androidboot.mode lpm_boot androidboot.bootloader"
+KEEP="$KEEP switch_sel androidboot.debug_level sec_debug.enable sec_debug.enable_user"
+BAT=/sys/class/power_supply/max170xx_battery
+
+now() { date '+%Y-%m-%dT%H:%M:%S%z'; }
+read1() { cat "$1" 2>/dev/null || echo "?"; }
+
+cable() {
+	set +f  # the glob below; set -f is for the cmdline words
+	for f in /sys/bus/platform/drivers/twl6030_usb/*/vbus; do
+		[ -r "$f" ] && { set -f; read1 "$f"; return; }
+	done
+	set -f
+	echo "?"
+}
+
+battery() {
+	cap=$(read1 $BAT/capacity)
+	mv=$(read1 $BAT/voltage_now)
+	ma=$(read1 $BAT/current_avg)
+	case "$mv" in *[!0-9-]* | "") ;; *) mv=$((mv / 1000)) ;; esac
+	case "$ma" in *[!0-9-]* | "") ;; *) ma=$((ma / 1000)) ;; esac
+	printf 'cap=%s mv=%s ma=%s' "$cap" "$mv" "$ma"
+}
+
+bootloader_args() {
+	names=""
+	kept=""
+	for arg in $(cat /proc/cmdline); do
+		key=${arg%%=*}
+		case " $KEEP " in
+		*" $key "*) kept="$kept $arg" ;;
+		esac
+		case " $names " in
+		*" $key "*) ;;
+		*) names="$names $key" ;;
+		esac
+	done
+	keys=$(echo $names | tr ' ' ',')
+	printf '%skeys=%s' "${kept:+${kept# } }" "$keys"
+}
+
+append() {
+	mkdir -p "$LOG_DIR"
+	echo "$*" >>"$LOG"
+	sync
+}
+
+case "${1:-}" in
+start)
+	line="start t=$(now) up_s=$(cut -d. -f1 /proc/uptime) kernel=$(uname -r)"
+	line="$line cable=$(cable) $(battery) $(bootloader_args)"
+	last=$(grep -v '^note ' "$LOG" 2>/dev/null | tail -n 1)
+	case "$last" in
+	end* | "") ;;
+	*)
+		seen=$(journalctl -b -1 -n 1 -o short-iso --no-pager -q 2>/dev/null | cut -d' ' -f1)
+		line="$line prev_end=none prev_last_seen=${seen:-?}"
+		;;
+	esac
+	append "$line"
+	;;
+end)
+	kind=stop
+	jobs=$(systemctl list-jobs --no-legend 2>/dev/null)
+	case "$jobs" in
+	*reboot.target*) kind=reboot ;;
+	*poweroff.target*) kind=poweroff ;;
+	*halt.target*) kind=halt ;;
+	*kexec.target*) kind=kexec ;;
+	esac
+	param=$(cat /run/systemd/reboot-param 2>/dev/null)
+	line="end t=$(now) up_s=$(cut -d. -f1 /proc/uptime) kind=$kind"
+	[ -n "$param" ] && line="$line param=$param"
+	append "$line cable=$(cable) $(battery)"
+	;;
+note)
+	shift
+	append "note t=$(now) $*"
+	;;
+show)
+	cat "$LOG" 2>/dev/null || echo "no log yet"
+	;;
+*)
+	echo "usage: espresso-bootlog start | end | note <text> | show" >&2
+	exit 2
+	;;
+esac

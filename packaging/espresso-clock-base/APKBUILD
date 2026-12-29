@@ -3,8 +3,8 @@
 # (Samsung Galaxy Tab 2 7.0, samsung-espresso7).
 pkgname=espresso-clock-base
 pkgver=0.1.0
-pkgrel=1
-pkgdesc="espresso-clock base: WiFi firmware workaround and battery guard"
+pkgrel=3
+pkgdesc="espresso-clock base: WiFi firmware workaround, battery guard and boot log"
 url="https://github.com/juampiludu/espresso-clock"
 arch="noarch"
 license="MIT"
@@ -16,6 +16,8 @@ source="
 	espresso-battery-guard.conf
 	espresso-battery-guard.service
 	80-espresso-clock.preset
+	espresso-bootlog
+	espresso-bootlog.service
 	"
 
 package() {
@@ -27,6 +29,10 @@ package() {
 		"$pkgdir"/etc/espresso-battery-guard.conf
 	install -Dm644 "$srcdir"/espresso-battery-guard.service \
 		"$pkgdir"/usr/lib/systemd/system/espresso-battery-guard.service
+	install -Dm755 "$srcdir"/espresso-bootlog \
+		"$pkgdir"/usr/bin/espresso-bootlog
+	install -Dm644 "$srcdir"/espresso-bootlog.service \
+		"$pkgdir"/usr/lib/systemd/system/espresso-bootlog.service
 	install -Dm644 "$srcdir"/80-espresso-clock.preset \
 		"$pkgdir"/usr/lib/systemd/system-preset/80-espresso-clock.preset
 }
@@ -35,5 +41,7 @@ sha512sums="
 049522e272da2aeae1f93d14ffd58b225065e203106f309fa107b1cf8654bed0dbea9ce4092c1fd0e7168b19bcbe9b438e01ad09a8995eacd905a7fed45ba148  espresso-battery-guard
 33d166ad3f1afdb354424d869ea976bbc7e614745e29ff6c30df5f7177294671c0c3b081a191f394d1f20bf523bb28f473be979c2bd843df4f0f898dbbb750fb  espresso-battery-guard.conf
 d42099fd9f44fa1405ee335f1a04dd704cbfeeaa2a798274e4e907068a1e831ad64cdfad8943f2844e6216a25fd809ea1d87123ae5b440bb5a8f5289a827eb89  espresso-battery-guard.service
-ba79e679c1a077e3b8d614f9ee8876049fea5f15e8bdc3f617065df3831f03dfe7e7b75be7ad2354e5c0966adf73f392c7050c8e71cf690e9691fc486a01c78b  80-espresso-clock.preset
+2ab8ae374c9aa0ab83c7e48597708a5b0b1893cf8ebb28c746c4de942a3cf6d9d1eee92b41b04aa2f0d7cabceb392768723d8db46da9f836887da27e60066375  80-espresso-clock.preset
+7be1e570877c4af9e1b870d1131e6f58825b0b443df2399ce77f0a052007b7b57ad58f61a0171bd7f84d5711bda68541fbbebb3a0f7d4a031a41c643ae161ef7  espresso-bootlog
+ddfbcfe4bc4efff4894d5468fa9aba97c34ab88c2c545a708b83c86079c55f1245a05f574fc6dc0f6ebd5c726a99e5a287c21081254229c7a3bf6bd64a5d21c9  espresso-bootlog.service
 "

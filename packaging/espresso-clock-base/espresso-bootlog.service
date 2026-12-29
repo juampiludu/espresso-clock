@@ -1,0 +1,15 @@
+[Unit]
+Description=Log each start and clean shutdown with the bootloader's decision
+# Stopped (and so the end line written) early in the shutdown, while systemd
+# still lists the reboot or poweroff job and /var is still mounted.
+RequiresMountsFor=/var/lib/espresso-bootlog
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/espresso-bootlog start
+ExecStop=/usr/bin/espresso-bootlog end
+StateDirectory=espresso-bootlog
+
+[Install]
+WantedBy=multi-user.target
