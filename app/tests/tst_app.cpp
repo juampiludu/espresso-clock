@@ -5,8 +5,12 @@
 // which touches change the page and which pull the quick panel down.
 #include "frostprovider.h"
 #include "iconprovider.h"
+#include "photostore.h"
+#include "slideshow.h"
 
+#include <QBuffer>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QPointingDevice>
 #include <QQmlApplicationEngine>
@@ -36,6 +40,21 @@ private:
         tmp.close();
         QVERIFY(::rename(QFile::encodeName(m_run.path() + "/state.tmp"),
                          QFile::encodeName(m_run.path() + "/state")) == 0);
+    }
+    // Adds a flat photo to the library and shows it, as espresso-photos does.
+    void showPhoto(const QColor &color)
+    {
+        QImage image(1024, 600, QImage::Format_RGB32);
+        image.fill(color);
+        QBuffer buffer;
+        buffer.open(QIODevice::WriteOnly);
+        image.save(&buffer, "png");
+        const QString library = m_run.filePath("photos");
+        const auto photo = PhotoStore(library).add(buffer.data(), "flat.png");
+        QVERIFY(photo);
+        Slideshow show;
+        show.show(photo->id, QDateTime::currentDateTimeUtc());
+        QVERIFY(show.save(library));
     }
     QObject *notice() const { return m_window->findChild<QObject *>(QStringLiteral("notice")); }
     bool noticeShown() const { return notice()->property("shown").toBool(); }
@@ -97,6 +116,7 @@ private slots:
     {
         publish("state=charging_fast\ndischarge_notice=0\n");
         qputenv("ESPRESSO_CHARGED_STATE", (m_run.path() + "/state").toLocal8Bit());
+        qputenv("ESPRESSO_PHOTOS", QFile::encodeName(m_run.filePath("photos")));
         qputenv("ESPRESSO_DRY_POWER", "1"); // Power only logs what it would do
         m_touch = QTest::createTouchDevice();
         m_engine = new QQmlApplicationEngine;
@@ -287,6 +307,38 @@ private slots:
         QTRY_COMPARE(dialogMode(), QStringLiteral("avanzado"));
         QMetaObject::invokeMethod(panel(), "close");
         QTRY_COMPARE(dialogMode(), QString());
+    }
+
+    void aNewPhotoDissolvesIn()
+    {
+        // An empty spot of the clock page, between the date and the edge.
+        const auto pixel = [this] { return m_window->grabWindow().pixelColor(40, 300); };
+        pager()->setProperty("currentIndex", 0);
+        auto *photo = m_window->findChild<QQuickItem *>(QStringLiteral("photo"));
+        QVERIFY(photo);
+        photo->setProperty("duration", 2000); // slow machines (qemu) must see the middle too
+        showPhoto(QColor(200, 20, 20));
+        QTRY_VERIFY(pixel().red() > 130 && pixel().green() < 60);
+
+        showPhoto(QColor(20, 20, 200));
+        // On the way both photos show, and never the background alone.
+        bool mixed = false;
+        QColor now = pixel();
+        QElapsedTimer timer;
+        timer.start();
+        while (!(now.blue() > 130 && now.red() < 60) && timer.elapsed() < 20000) {
+            QVERIFY(now.red() + now.blue() > 150);
+            mixed = mixed || (now.red() > 60 && now.blue() > 70);
+            QTest::qWait(10);
+            now = pixel();
+        }
+        QVERIFY(mixed);
+        QVERIFY(now.blue() > 130 && now.red() < 60);
+
+        // Only one picture stays in memory.
+        QTRY_COMPARE(photo->property("back").value<QQuickItem *>()->property("source").toUrl(), QUrl());
+        QCOMPARE(photo->property("shown").value<QQuickItem *>()->property("source").toUrl(),
+                 photo->property("source").toUrl());
     }
 };
 

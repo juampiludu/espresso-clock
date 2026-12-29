@@ -7,8 +7,9 @@
 // (black) is left.
 //
 // The blurred copy comes from FrostProvider (C++): a strong Gaussian blur,
-// computed once per photo on Qt's image loading thread, so the GPU only
-// draws a ready-made texture and nothing is blurred live.
+// stored with the photo and only enlarged here, on Qt's image loading thread,
+// so the GPU draws a ready-made texture and nothing is blurred live.
+// When the photo changes, both copies dissolve into the new ones (FadingImage).
 // Each layer turns invisible once its opacity reaches 0, so a hidden layer
 // costs no GPU work.
 import QtQuick
@@ -19,6 +20,15 @@ Rectangle {
 
     property real sharpness: 0
     readonly property real photoAmount: Wallpaper.available ? 1 - Theme.nightAmount : 0
+
+    // The photo's own darkening behind the clock, on top of the fixed gradient.
+    // Both have the same tint, so they add up to one gradient: one layer to
+    // draw instead of two.
+    property real scrim: Wallpaper.scrim
+    Behavior on scrim { NumberAnimation { duration: Theme.fadeMs * 2; easing.type: Theme.fadeEasing } }
+    function veil(amount) {
+        return Theme.alpha(Theme.paletteDeep, 1 - (1 - amount) * (1 - scrim))
+    }
 
     color: Theme.base
 
@@ -38,13 +48,12 @@ Rectangle {
         opacity: backdrop.photoAmount
         visible: opacity > 0
 
-        Image {
+        FadingImage {
             id: blurred
             anchors.fill: parent
-            source: Wallpaper.available ? "image://frost/" + encodeURIComponent(Wallpaper.path) : ""
-            // The provider crops to this size itself.
-            sourceSize: Qt.size(1024, 600)
-            asynchronous: true
+            source: !Wallpaper.available ? ""
+                : Wallpaper.blurredPath !== "" ? "image://frost/ready/" + encodeURIComponent(Wallpaper.blurredPath)
+                : "image://frost/photo/" + encodeURIComponent(Wallpaper.path)
             visible: backdrop.sharpness < 1
         }
         // Flat scrim over the blurred photo, tinted with the palette.
@@ -59,23 +68,20 @@ Rectangle {
             opacity: backdrop.sharpness
             visible: opacity > 0
 
-            // Decoded once, off the GUI thread, at the screen size.
-            Image {
+            FadingImage {
+                objectName: "photo" // found by tests/tst_app.cpp
                 anchors.fill: parent
-                source: Wallpaper.available ? Wallpaper.source : ""
-                sourceSize: Qt.size(1024, 600)
-                fillMode: Image.PreserveAspectCrop
-                asynchronous: true
+                source: Wallpaper.source
             }
             // Darker at the top (status bar) and the bottom (weather, tabs) so
-            // white text stays legible on any photo. Stage 4.6 tunes it per photo.
+            // white text stays legible on any photo.
             Rectangle {
                 anchors.fill: parent
                 gradient: Gradient {
-                    GradientStop { position: 0.00; color: Theme.alpha(Theme.paletteDeep, 0.50) }
-                    GradientStop { position: 0.32; color: Theme.alpha(Theme.paletteDeep, 0.08) }
-                    GradientStop { position: 0.58; color: Theme.alpha(Theme.paletteDeep, 0.20) }
-                    GradientStop { position: 1.00; color: Theme.alpha(Theme.paletteDeep, 0.70) }
+                    GradientStop { position: 0.00; color: backdrop.veil(0.50) }
+                    GradientStop { position: 0.32; color: backdrop.veil(0.08) }
+                    GradientStop { position: 0.58; color: backdrop.veil(0.20) }
+                    GradientStop { position: 1.00; color: backdrop.veil(0.70) }
                 }
             }
         }

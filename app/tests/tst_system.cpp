@@ -6,11 +6,15 @@
 #include "colorscience.h"
 #include "network.h"
 #include "orientation.h"
+#include "photostore.h"
+#include "slideshow.h"
 #include "systeminfo.h"
 #include "openmeteo.h"
+#include "wallpaper.h"
 #include "weather.h"
 #include "weatherfetcher.h"
 
+#include <QBuffer>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -714,6 +718,54 @@ private slots:
         QCOMPARE(SystemInfo::formatUptime(12 * 60), QStringLiteral("12 min"));
         QCOMPARE(SystemInfo::formatUptime(5 * 3600 + 7 * 60), QStringLiteral("5 h 7 min"));
         QCOMPARE(SystemInfo::formatUptime(3 * 86400 + 4 * 3600 + 59), QStringLiteral("3 d 4 h"));
+    }
+
+    void wallpaperFollowsTheLibrary()
+    {
+        // The library does not exist yet when the clock starts.
+        QTemporaryDir dir;
+        const QString library = dir.filePath("photos");
+        qputenv("ESPRESSO_PHOTOS", library.toUtf8());
+        Wallpaper wallpaper;
+        qunsetenv("ESPRESSO_PHOTOS");
+        QVERIFY(!wallpaper.available());
+        QCOMPARE(wallpaper.source(), QUrl());
+
+        const auto file = [](const QColor &color) {
+            QImage image(1024, 600, QImage::Format_RGB32);
+            image.fill(color);
+            QBuffer buffer;
+            buffer.open(QIODevice::WriteOnly);
+            image.save(&buffer, "png");
+            return buffer.data();
+        };
+        PhotoStore store(library);
+        const auto red = store.add(file(Qt::darkRed), "red.png");
+        const auto white = store.add(file(Qt::white), "white.png");
+        QVERIFY(red && white);
+        QSignalSpy changed(&wallpaper, &Wallpaper::changed);
+        const auto show = [&](const QString &id) {
+            Slideshow s;
+            s.show(id, QDateTime::currentDateTimeUtc());
+            QVERIFY(s.save(library));
+        };
+        show(red->id);
+        QTRY_COMPARE(wallpaper.path(), store.path(*red, PhotoStore::Screen));
+        QCOMPARE(wallpaper.blurredPath(), store.path(*red, PhotoStore::Frost));
+        QCOMPARE(wallpaper.dominant(), red->dominant);
+        QCOMPARE(changed.size(), 1);
+
+        show(white->id);
+        QTRY_COMPARE(wallpaper.path(), store.path(*white, PhotoStore::Screen));
+        QVERIFY(!wallpaper.hasDominant());
+        QVERIFY(wallpaper.scrim() > 0.2);
+        // Writing the same photo again (a new interval) is not a change.
+        show(white->id);
+        QTest::qWait(400);
+        QCOMPARE(changed.size(), 2);
+
+        show(QString());
+        QTRY_VERIFY(!wallpaper.available());
     }
 };
 

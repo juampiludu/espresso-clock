@@ -115,7 +115,7 @@ QtObject {
     readonly property color clockShadow: alpha(mix(paletteDeep, black, 0.45), 0.7 * (1 - nightAmount))
     // Grab handles (quick panel).
     readonly property color handle: mix(alpha(white, 0.55), alpha(white, 0.15), nightAmount)
-    // Darkening over the photo so white text stays legible (Stage 4.6 tunes it per photo).
+    // Darkening over the blurred photo so white text stays legible.
     readonly property color scrim: alpha(paletteDeep, 0.38)
     // Themed app icons.
     readonly property color iconBackground: mix(alpha(paletteDeep, 0.88), nightIconBackground, nightAmount)

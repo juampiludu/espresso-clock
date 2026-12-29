@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Unit tests for the C++ part of EspressoClock.Ui.
 #include "colorscience.h"
-#include "frostprovider.h"
 #include "iconprovider.h"
 #include "palettes.h"
+#include "photorender.h"
 
 #include <QJSEngine>
-#include <QPainter>
 #include <QTest>
 
 class TestUi : public QObject
@@ -40,6 +39,15 @@ private slots:
             // The slider's icon is drawn in onAccent on the tertiary fill: an
             // icon, not text, needs 3:1 (WCAG 1.4.11); keep a margin.
             QVERIFY2(ColorScience::contrast(p.onAccent, p.slider) >= 4.5, qPrintable(p.id));
+        }
+    }
+
+    void palettesFitTheScrimMath()
+    {
+        // PhotoRender::scrimFor() works without knowing the palette.
+        for (const Palette &p : Palettes::all()) {
+            QVERIFY2(ColorScience::luminance(p.accent) >= PhotoRender::kInkLuminance, qPrintable(p.id));
+            QVERIFY2(ColorScience::luminance(p.deep) <= PhotoRender::kShadeLuminance, qPrintable(p.id));
         }
     }
 
@@ -147,55 +155,6 @@ private slots:
         for (int y = 0; y < 24; ++y)
             for (int x = 0; x < 24; ++x)
                 QCOMPARE(image.pixelColor(x, y).alpha(), 0);
-    }
-
-    void frostHasTheRequestedSize()
-    {
-        QImage photo(4000, 3000, QImage::Format_RGB32); // 4:3, cropped to 1024x600
-        photo.fill(Qt::darkCyan);
-        const QImage out = FrostProvider::frost(photo, QSize(1024, 600));
-        QCOMPARE(out.size(), QSize(1024, 600));
-        QVERIFY(!out.hasAlphaChannel());
-        QVERIFY(FrostProvider::frost(QImage(), QSize(1024, 600)).isNull());
-    }
-
-    void frostErasesDetail()
-    {
-        // A black and white checkerboard of 16 px squares: all detail, no area.
-        QImage board(1024, 600, QImage::Format_RGB32);
-        for (int y = 0; y < board.height(); ++y)
-            for (int x = 0; x < board.width(); ++x)
-                board.setPixel(x, y, ((x / 16 + y / 16) % 2) ? 0xffffffff : 0xff000000);
-        const QImage out = FrostProvider::frost(board, QSize(1024, 600));
-        // What is left is an even grey (plus the dithering grain).
-        int lo = 255, hi = 0;
-        for (int y = 100; y < 500; y += 7)
-            for (int x = 100; x < 900; x += 7) {
-                const int g = qGray(out.pixel(x, y));
-                lo = std::min(lo, g);
-                hi = std::max(hi, g);
-            }
-        QVERIFY2(hi - lo <= 2 * FrostProvider::kGrain + 6, qPrintable(QStringLiteral("grey spread %1..%2").arg(lo).arg(hi)));
-        QVERIFY(lo > 100 && hi < 155);
-    }
-
-    void frostKeepsTheBigAreas()
-    {
-        // Red left half, blue right half: far from the seam the colors stay.
-        QImage photo(1024, 600, QImage::Format_RGB32);
-        QPainter painter(&photo);
-        painter.fillRect(0, 0, 512, 600, QColor(200, 40, 40));
-        painter.fillRect(512, 0, 512, 600, QColor(40, 40, 200));
-        painter.end();
-        const QImage out = FrostProvider::frost(photo, QSize(1024, 600));
-        const QColor left = out.pixelColor(40, 300);
-        const QColor right = out.pixelColor(984, 300);
-        const int tolerance = FrostProvider::kGrain + 2;
-        QVERIFY(qAbs(left.red() - 200) <= tolerance && qAbs(left.blue() - 40) <= tolerance);
-        QVERIFY(qAbs(right.blue() - 200) <= tolerance && qAbs(right.red() - 40) <= tolerance);
-        // ...and the seam turns into a wide, soft gradient.
-        const QColor mid = out.pixelColor(512, 300);
-        QVERIFY(qAbs(mid.red() - mid.blue()) < 40);
     }
 };
 

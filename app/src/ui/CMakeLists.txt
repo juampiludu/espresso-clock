@@ -31,6 +31,7 @@ qt_add_qml_module(espresso_ui
         TabBar.qml
         StatusBar.qml
         Backdrop.qml
+        FadingImage.qml
         WeatherCard.qml
         PillSlider.qml
         InfoPill.qml

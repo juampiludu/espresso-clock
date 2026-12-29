@@ -1,8 +1,17 @@
 find_package(Qt6 REQUIRED COMPONENTS Test)
 
+qt_add_executable(tst_imaging tst_imaging.cpp)
+target_link_libraries(tst_imaging PRIVATE Qt6::Test espresso_imaging)
+add_test(NAME tst_imaging COMMAND tst_imaging)
+
+qt_add_executable(tst_photos tst_photos.cpp)
+target_link_libraries(tst_photos PRIVATE Qt6::Test Qt6::Network espresso_photoservice)
+add_test(NAME tst_photos COMMAND tst_photos)
+
 qt_add_executable(tst_system tst_system.cpp)
 target_link_libraries(tst_system PRIVATE Qt6::Test espresso_system)
 add_test(NAME tst_system COMMAND tst_system)
+set_tests_properties(tst_system PROPERTIES ENVIRONMENT "ESPRESSO_WALLPAPER=/nonexistent")
 
 qt_add_executable(tst_ui tst_ui.cpp)
 target_link_libraries(tst_ui PRIVATE Qt6::Test espresso_ui)
@@ -21,4 +30,4 @@ add_test(NAME tst_app COMMAND tst_app)
 # No sysfs, weather or wallpaper: the backends report "not available"
 # (and the weather never goes to the network).
 set_tests_properties(tst_app PROPERTIES ENVIRONMENT
-    "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;ESPRESSO_SYSFS_ROOT=/nonexistent;ESPRESSO_WEATHER_FILE=/nonexistent;ESPRESSO_WEATHER_URL=off;ESPRESSO_WALLPAPER=/nonexistent;ESPRESSO_DRY_POWER=1")
+    "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;ESPRESSO_SYSFS_ROOT=/nonexistent;ESPRESSO_WEATHER_FILE=/nonexistent;ESPRESSO_WEATHER_URL=off;ESPRESSO_WALLPAPER=/nonexistent;ESPRESSO_PHOTOS=/nonexistent;ESPRESSO_DRY_POWER=1")

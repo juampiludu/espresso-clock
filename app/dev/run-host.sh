@@ -21,5 +21,6 @@ cp -r "$here/sysfs" "$repo/build/dev-sysfs"
 [ -f "$repo/build/dev-weather.json" ] || cp "$here/open-meteo-sample.json" "$repo/build/dev-weather.json"
 ESPRESSO_SYSFS_ROOT="$repo/build/dev-sysfs" \
 ESPRESSO_WEATHER_FILE="${ESPRESSO_WEATHER_FILE:-$repo/build/dev-weather.json}" \
+ESPRESSO_PHOTOS="${ESPRESSO_PHOTOS:-$repo/build/dev-photos}" \
 ESPRESSO_DRY_POWER=1 \
 	exec "$build/src/app/espresso-clock"
