@@ -1,0 +1,7 @@
+# The photo page (HTTP) and the tablet's name on the home network (mDNS).
+table inet filter {
+	chain input {
+		iifname "wlan*" tcp dport 80 accept comment "accept the espresso-photos web page"
+		iifname "wlan*" udp dport 5353 accept comment "accept mDNS queries (avahi)"
+	}
+}

@@ -1,0 +1,39 @@
+[Unit]
+Description=espresso-photos: photo library and its web page
+After=network.target
+
+[Service]
+Type=exec
+# Nothing is drawn, but Qt Gui (the image code) is linked with EGL and GLES,
+# which on this tablet are only in our Mesa.
+Environment=LD_LIBRARY_PATH=/usr/lib/mesa-sgx/lib
+ExecStart=/usr/bin/espresso-photos serve /var/lib/espresso-photos
+Restart=on-failure
+RestartSec=5
+
+# It listens to the whole home network: its own user, with no rights but the
+# port and its own directory (/var/lib/espresso-photos; the clock reads it).
+User=espresso-photos
+StateDirectory=espresso-photos
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+
+# The clock always goes first. A photo that needs too much memory stops this
+# service, not the clock. Measured on the tablet: 15 MB idle, 39 MB at most
+# with the 2048 px photos the page sends.
+Nice=10
+CPUWeight=20
+IOWeight=20
+MemoryMax=96M
+
+[Install]
+WantedBy=multi-user.target

@@ -1,10 +1,10 @@
 #!/bin/sh
 # Copies the newest built .apk of a package to the tablet's /tmp.
-# Usage: image/push.sh <pkgname> [host]   (host default: $ESPRESSO_HOST or espresso-clock.local)
+# Usage: image/push.sh <pkgname> [host]   (host default: $ESPRESSO_HOST or reloj.local)
 # Then, on the tablet: sudo apk add --allow-untrusted /tmp/<pkgname>.apk
 set -eu
 pkg=$1
-host=${2:-${ESPRESSO_HOST:-espresso-clock.local}}
+host=${2:-${ESPRESSO_HOST:-reloj.local}}
 # noarch packages land in the host's arch folder (x86_64), so look there too
 # and check what the newest build is for.
 repo=$HOME/.local/var/pmbootstrap/packages

@@ -1,0 +1,3 @@
+# Start the clock and the photo service at boot.
+enable espresso-clock.service
+enable espresso-photos.service

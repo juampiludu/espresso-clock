@@ -12,7 +12,7 @@ distribution for phones and tablets.
 ## Goals
 
 - Show the time and date in a large font, the current weather (Open-Meteo) and photos
-  synced from a home server.
+  uploaded from a phone or a PC over the home network.
 - Run 24/7 while plugged in, stay stable and keep the device cool.
 - Have a minimal footprint: no desktop and no browser. A full-screen Qt Quick app
   draws straight to the display, accelerated by the GPU.
@@ -40,12 +40,13 @@ packaging/   Alpine packages (APKBUILD) installed into the image:
                mesa-sgx              Mesa with the SGX Gallium shim (EGL/GBM/GLES)
                pvr-musl-compat       mmap ABI shim for the glibc blobs on musl
                espresso-clock-test   minimal DRM test client (clock + battery)
-               espresso-clock        the app
+               espresso-clock        the app and its photo service
 app/         the clock application, Qt 6 Quick (QML UI + C++ backends):
+               src/imaging                       photo library, crop, blur, palette
+               src/photos  espresso-photos       upload service and its web page
                src/system  EspressoClock.System  C++ backends (time, battery)
                src/ui      EspressoClock.Ui      design tokens and components
                src/app     EspressoClock         window, pages, entry point
                tests/      unit tests (Qt Test)
                dev/        run-host.sh and a fake sysfs to run it on a PC
-server/      data and photo preprocessing on the home server       (planned)
 ```

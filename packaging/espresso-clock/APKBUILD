@@ -4,15 +4,16 @@
 #   pmbootstrap build --arch armv7 --src=$PWD/app espresso-clock
 pkgname=espresso-clock
 pkgver=0.1.0
-pkgrel=5
-pkgdesc="Always-on clock for the Galaxy Tab 2 7.0 (Qt 6 Quick on the SGX540)"
+pkgrel=7
+pkgdesc="Always-on clock for the Galaxy Tab 2 7.0 (Qt 6 Quick on the SGX540), with its photo service"
 url="https://github.com/juampiludu/espresso-clock"
 arch="armv7"
 license="MIT AND OFL-1.1"
 # ca-certificates-bundle: the weather comes over HTTPS (Qt uses OpenSSL).
-depends="ca-certificates-bundle font-inter mesa-sgx pvr-musl-compat qt6-qtdeclarative qt6-qtsvg ti-sgx-um"
-makedepends="cmake qt6-qtbase-dev qt6-qtdeclarative-dev qt6-qtshadertools-dev qt6-qtsvg-dev samurai"
-source="espresso-clock.service eglfs.json"
+depends="avahi ca-certificates-bundle font-inter mesa-sgx pvr-musl-compat qt6-qtdeclarative qt6-qtsvg ti-sgx-um"
+makedepends="cmake qt6-qtbase-dev qt6-qtdeclarative-dev qt6-qthttpserver-dev qt6-qtshadertools-dev qt6-qtsvg-dev samurai"
+source="espresso-clock.service eglfs.json 80-espresso-clock-app.preset
+	espresso-photos.service espresso-photos.sysusers 60_espresso-photos.nft"
 
 build() {
 	cmake -B build -G Ninja \
@@ -30,5 +31,15 @@ package() {
 	DESTDIR="$pkgdir" cmake --install build
 	install -Dm644 "$srcdir"/espresso-clock.service \
 		"$pkgdir"/usr/lib/systemd/system/espresso-clock.service
+	# apk's systemd trigger applies presets only to units it sees for the first
+	# time: a new image gets both services enabled, an upgrade only new ones.
+	install -Dm644 "$srcdir"/80-espresso-clock-app.preset \
+		"$pkgdir"/usr/lib/systemd/system-preset/80-espresso-clock-app.preset
+	install -Dm644 "$srcdir"/espresso-photos.service \
+		"$pkgdir"/usr/lib/systemd/system/espresso-photos.service
+	install -Dm644 "$srcdir"/espresso-photos.sysusers \
+		"$pkgdir"/usr/lib/sysusers.d/espresso-photos.conf
+	install -Dm644 "$srcdir"/60_espresso-photos.nft \
+		"$pkgdir"/etc/nftables.d/60_espresso-photos.nft
 	install -Dm644 "$srcdir"/eglfs.json "$pkgdir"/etc/espresso-clock/eglfs.json
 }
