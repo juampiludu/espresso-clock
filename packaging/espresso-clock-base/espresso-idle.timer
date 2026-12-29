@@ -1,0 +1,11 @@
+[Unit]
+Description=Allow the deep CPU idle states after the boot
+
+[Timer]
+# Counted from the timer's start, not from the kernel's (OnBootSec): the
+# charger screen can keep the initramfs running for hours first.
+OnActiveSec=2min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

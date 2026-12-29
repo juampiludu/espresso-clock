@@ -1,3 +1,4 @@
 # Enable the espresso-clock base services by default.
 enable espresso-battery-guard.service
 enable espresso-bootlog.service
+enable espresso-idle.timer

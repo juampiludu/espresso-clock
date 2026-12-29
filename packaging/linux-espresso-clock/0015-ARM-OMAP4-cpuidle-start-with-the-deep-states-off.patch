@@ -1,0 +1,45 @@
+From: juampiludu <juanzakka@gmail.com>
+Subject: [PATCH] ARM: OMAP4: cpuidle: start with the deep states off
+
+On the Galaxy Tab 2 7.0 a boot after a warm restart froze at varying points
+of the initramfs, with the panel lit; cold starts were fine. With C2 and C3
+disabled from the start of the initramfs it boots, and enabling either of
+them later, on the running system, is stable. Why the early boot freezes is
+not known. Register both states disabled by default and leave it to userspace
+to enable them (espresso-idle.timer in espresso-clock-base).
+
+---
+--- a/arch/arm/mach-omap2/cpuidle44xx.c
++++ b/arch/arm/mach-omap2/cpuidle44xx.c
+@@ -231,6 +231,11 @@
+ 	return index;
+ }
+ 
++/*
++ * C2 and C3 start disabled: on the Galaxy Tab 2 (espresso) a boot after a warm
++ * restart freezes with them on. Userspace enables them once the system is up
++ * (cpuidle/stateN/disable in sysfs).
++ */
+ static struct cpuidle_driver omap4_idle_driver = {
+ 	.name				= "omap4_idle",
+ 	.owner				= THIS_MODULE,
+@@ -248,7 +253,8 @@
+ 			.exit_latency = 328 + 440,
+ 			.target_residency = 960,
+ 			.flags = CPUIDLE_FLAG_COUPLED |
+-				 CPUIDLE_FLAG_RCU_IDLE,
++				 CPUIDLE_FLAG_RCU_IDLE |
++				 CPUIDLE_FLAG_OFF,
+ 			.enter = omap_enter_idle_coupled,
+ 			.name = "C2",
+ 			.desc = "CPUx OFF, MPUSS CSWR",
+@@ -258,7 +264,8 @@
+ 			.exit_latency = 460 + 518,
+ 			.target_residency = 1100,
+ 			.flags = CPUIDLE_FLAG_COUPLED |
+-				 CPUIDLE_FLAG_RCU_IDLE,
++				 CPUIDLE_FLAG_RCU_IDLE |
++				 CPUIDLE_FLAG_OFF,
+ 			.enter = omap_enter_idle_coupled,
+ 			.name = "C3",
+ 			.desc = "CPUx OFF, MPUSS OSWR",
