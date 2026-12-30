@@ -395,8 +395,9 @@ private slots:
         tapItem("detailDelete");
         tapItem("deleteConfirm");
         QTRY_VERIFY(!stored());
+        // First that the grid is back: while it is hidden, nothing is in it.
+        QTRY_VERIFY(shows("photo_" + ids[1]));
         QTRY_VERIFY(!shows("photo_" + ids[0]));
-        QVERIFY(shows("photo_" + ids[1]));
     }
 
     void withoutPhotosItOffersToAddThem()
