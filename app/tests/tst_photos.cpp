@@ -194,7 +194,9 @@ private slots:
     void servesThePage()
     {
         const QList<std::pair<QString, QByteArray>> files{{"/", "text/html"}, {"/app.js", "text/javascript"},
-            {"/style.css", "text/css"}, {"/icon.svg", "image/svg+xml"}, {"/outfit.ttf", "font/ttf"}};
+            {"/style.css", "text/css"}, {"/icon.svg", "image/svg+xml"}, {"/outfit.ttf", "font/ttf"},
+            {"/heic.js", "text/javascript"}, {"/libheif-1.23.7/libheif.js", "text/javascript"},
+            {"/libheif-1.23.7/libheif.wasm", "application/wasm"}};
         for (const auto &[path, type] : files) {
             const Reply reply = send("GET", path);
             QCOMPARE(reply.status, 200);

@@ -9,7 +9,8 @@ target_link_libraries(espresso_photoservice PUBLIC espresso_imaging Qt6::HttpSer
 set(font ../ui/fonts/Outfit-Variable.ttf)
 set_source_files_properties(${font} PROPERTIES QT_RESOURCE_ALIAS web/outfit.ttf)
 qt_add_resources(espresso_photoservice web PREFIX "/" FILES
-    web/index.html web/style.css web/app.js web/icon.svg ${font})
+    web/index.html web/style.css web/app.js web/icon.svg
+    web/heic.js web/libheif/libheif.js web/libheif/libheif.wasm ${font})
 
 qt_add_executable(espresso-photos main.cpp)
 target_link_libraries(espresso-photos PRIVATE espresso_photoservice)

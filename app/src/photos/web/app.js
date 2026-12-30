@@ -242,23 +242,53 @@ $('stage').onwheel = (e) => {
 
 // ---- Uploads --------------------------------------------------------------
 
+// HEIC: what iPhones save, and some Androids. Only Safari reads it.
+async function isHeic(file) {
+  const start = new TextDecoder('latin1').decode(await file.slice(4, 12).arrayBuffer());
+  return /^ftyp(hei[cxms]|hev[cxms]|mif1|msf1)/.test(start);
+}
+
+let heicWorker = null; // kept for the rest of the batch
+async function decodeHeic(file) {
+  heicWorker ||= new Worker('/heic.js');
+  const bytes = await file.arrayBuffer();
+  const { width, height, pixels, error } = await new Promise((done, failed) => {
+    heicWorker.onmessage = ({ data }) => done(data);
+    heicWorker.onerror = () => failed(new Error('worker'));
+    heicWorker.postMessage(bytes, [bytes]);
+  });
+  if (error) throw new Error(error);
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  canvas.getContext('2d', { alpha: false }).putImageData(new ImageData(pixels, width, height), 0, 0);
+  return canvas;
+}
+
 // Shrinks the photo here, where there is CPU to spare. It also turns it
 // upright and leaves out where it was taken: only the pixels are sent.
 async function shrink(file) {
   const url = URL.createObjectURL(file);
   try {
-    const image = new Image();
-    image.src = url;
-    await image.decode();
-    const scale = Math.min(1, LONG_SIDE / Math.max(image.naturalWidth, image.naturalHeight));
+    let picture = new Image();
+    picture.src = url;
+    try {
+      await picture.decode();
+    } catch (error) {
+      if (!await isHeic(file)) throw error;
+      picture = await decodeHeic(file);
+    }
+    const width = picture.naturalWidth || picture.width, height = picture.naturalHeight || picture.height;
+    const scale = Math.min(1, LONG_SIDE / Math.max(width, height));
     const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
     const context = canvas.getContext('2d', { alpha: false });
     context.imageSmoothingQuality = 'high';
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    context.drawImage(picture, 0, 0, canvas.width, canvas.height);
+    if (picture.getContext) picture.width = picture.height = 0; // phones are slow to free it
     const blob = await new Promise((done) => canvas.toBlob(done, 'image/jpeg', 0.9));
-    canvas.width = canvas.height = 0; // phones are slow to free it
+    canvas.width = canvas.height = 0;
     if (!blob) throw new Error('canvas');
     return blob;
   } finally {
@@ -303,6 +333,8 @@ async function upload(files) {
     }
     await refresh();
   }
+  heicWorker?.terminate(); // frees its memory
+  heicWorker = null;
   uploading = false;
   $('add').hidden = false;
   $('drop').hidden = false;

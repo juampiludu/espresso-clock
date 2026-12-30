@@ -119,6 +119,9 @@ void PhotoService::addRoutes()
     page("/style.css", "style.css", "text/css; charset=utf-8");
     page("/icon.svg", "icon.svg", "image/svg+xml");
     page("/outfit.ttf", "outfit.ttf", "font/ttf");
+    page("/heic.js", "heic.js", "text/javascript; charset=utf-8");
+    page("/libheif-1.23.7/libheif.js", "libheif/libheif.js", "text/javascript; charset=utf-8");
+    page("/libheif-1.23.7/libheif.wasm", "libheif/libheif.wasm", "application/wasm");
 
     m_server.route(QStringLiteral("/api/state"), Method::Get, this, [this](const QHttpServerRequest &request) {
         auto refused = refuse(request);
@@ -153,15 +156,18 @@ void PhotoService::addRoutes()
 
     m_server.addAfterRequestHandler(this, [](const QHttpServerRequest &request, QHttpServerResponse &response) {
         QHttpHeaders headers = response.headers();
-        // The address of a picture has its revision in it: it never changes.
-        const bool isPicture = request.url().path().startsWith(QLatin1String("/photos/"));
+        // The address of a picture has its revision in it, and libheif's its
+        // version: what is there never changes.
+        const QString path = request.url().path();
+        const bool isFixed = path.startsWith(QLatin1String("/photos/")) || path.startsWith(QLatin1String("/libheif-"));
         headers.append(QHttpHeaders::WellKnownHeader::CacheControl,
-                       isPicture && response.statusCode() == Status::Ok ? "private, max-age=31536000, immutable"
+                       isFixed && response.statusCode() == Status::Ok ? "private, max-age=31536000, immutable"
                                                                         : "no-store");
         headers.append(QHttpHeaders::WellKnownHeader::XContentTypeOptions, "nosniff");
         // Nothing from outside runs in our page, and no other page embeds it.
+        // wasm-unsafe-eval: our own WebAssembly (libheif), not eval().
         headers.append(QHttpHeaders::WellKnownHeader::ContentSecurityPolicy,
-                       "default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'");
+                       "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' blob:; frame-ancestors 'none'");
         headers.append("Cross-Origin-Resource-Policy", "same-origin");
         response.setHeaders(std::move(headers));
     });
