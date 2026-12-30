@@ -3,8 +3,8 @@
 // Integration tests: the real Main.qml in an offscreen window, driven with
 // synthetic touches. They check the gestures that unit tests cannot see:
 // which touches change the page and which pull the quick panel down.
-#include "frostprovider.h"
-#include "iconprovider.h"
+#include "imageproviders.h"
+#include "photoservice.h"
 #include "photostore.h"
 #include "slideshow.h"
 
@@ -12,6 +12,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QHostAddress>
 #include <QPointingDevice>
 #include <QQmlApplicationEngine>
 #include <QQuickItem>
@@ -20,6 +21,7 @@
 #include <QTest>
 
 #include <cstdio>
+#include <memory>
 
 class TestApp : public QObject
 {
@@ -30,6 +32,7 @@ private:
     QQuickWindow *m_window = nullptr;
     QPointingDevice *m_touch = nullptr;
     QTemporaryDir m_run; // stands in for /run/espresso-charged
+    std::unique_ptr<PhotoService> m_photos; // espresso-photos, in this process
 
     // Replaces the charge manager's state file, with a rename like the daemon.
     void publish(const QByteArray &text)
@@ -41,6 +44,41 @@ private:
         QVERIFY(::rename(QFile::encodeName(m_run.path() + "/state.tmp"),
                          QFile::encodeName(m_run.path() + "/state")) == 0);
     }
+    // Fills the library before the service starts, and opens "Fondos y fotos".
+    QStringList openPhotos(int count)
+    {
+        const QString library = m_run.filePath("photos");
+        QStringList ids;
+        for (int i = 0; i < count; ++i) {
+            QImage image(1024, 600, QImage::Format_RGB32);
+            image.fill(QColor::fromHsv(i * 60, 200, 200));
+            QBuffer buffer;
+            buffer.open(QIODevice::WriteOnly);
+            image.save(&buffer, "png");
+            ids.append(PhotoStore(library).add(buffer.data(), "flat.png")->id);
+        }
+        // Without a current photo the service would draw one at random.
+        if (!ids.isEmpty()) {
+            Slideshow show;
+            show.show(ids.constFirst(), QDateTime::currentDateTimeUtc());
+            show.save(library);
+        }
+        const quint16 port = m_photos->port();
+        m_photos = std::make_unique<PhotoService>(library);
+        if (!m_photos->listen(QHostAddress::LocalHost, port))
+            return {};
+        QMetaObject::invokeMethod(m_window, "openApp", Q_ARG(QVariant, "fotos"), Q_ARG(QVariant, "Fondos y fotos"),
+                                  Q_ARG(QVariant, "image"));
+        return ids;
+    }
+    QString appId() const { return m_window->property("appId").toString(); }
+    bool shows(const QString &name) const
+    {
+        const QQuickItem *item = findItem(m_window->contentItem(), name);
+        return item && item->isVisible();
+    }
+    Slideshow slideshow() const { return Slideshow::load(m_run.filePath("photos")); }
+
     // Adds a flat photo to the library and shows it, as espresso-photos does.
     void showPhoto(const QColor &color)
     {
@@ -116,12 +154,16 @@ private slots:
     {
         publish("state=charging_fast\ndischarge_notice=0\n");
         qputenv("ESPRESSO_CHARGED_STATE", (m_run.path() + "/state").toLocal8Bit());
-        qputenv("ESPRESSO_PHOTOS", QFile::encodeName(m_run.filePath("photos")));
+        const QString library = m_run.filePath("photos");
+        QDir(library).removeRecursively();
+        m_photos = std::make_unique<PhotoService>(library);
+        QVERIFY(m_photos->listen(QHostAddress::LocalHost, 0));
+        qputenv("ESPRESSO_PHOTOS", QFile::encodeName(library));
+        qputenv("ESPRESSO_PHOTOS_URL", "http://127.0.0.1:" + QByteArray::number(m_photos->port()));
         qputenv("ESPRESSO_DRY_POWER", "1"); // Power only logs what it would do
         m_touch = QTest::createTouchDevice();
         m_engine = new QQmlApplicationEngine;
-        m_engine->addImageProvider(QStringLiteral("icon"), new IconProvider);
-        m_engine->addImageProvider(QStringLiteral("frost"), new FrostProvider);
+        addImageProviders(*m_engine);
         m_engine->loadFromModule("EspressoClock", "Main");
         QVERIFY(!m_engine->rootObjects().isEmpty());
         m_window = qobject_cast<QQuickWindow *>(m_engine->rootObjects().constFirst());
@@ -135,6 +177,7 @@ private slots:
         delete m_engine;
         m_engine = nullptr;
         m_window = nullptr;
+        m_photos.reset();
     }
 
     void horizontalSwipeChangesPage()
@@ -307,6 +350,67 @@ private slots:
         QTRY_COMPARE(dialogMode(), QStringLiteral("avanzado"));
         QMetaObject::invokeMethod(panel(), "close");
         QTRY_COMPARE(dialogMode(), QString());
+    }
+
+    void photosAreChosenFromTheGrid()
+    {
+        const QStringList ids = openPhotos(3);
+        QCOMPARE(ids.size(), 3);
+        QTRY_VERIFY(shows("photo_" + ids[1]));
+        QCOMPARE(slideshow().current, ids[0]);
+
+        tapItem("photo_" + ids[1]);
+        QTRY_VERIFY(shows("detailShow"));
+        QTRY_VERIFY(m_window->property("immersive").toBool());
+        tapItem("detailRotating");
+        QTRY_COMPARE(slideshow().off, QStringList{ids[1]});
+        tapItem("detailShow");
+        QTRY_COMPARE(slideshow().current, ids[1]);
+        QTRY_VERIFY(!shows("detailShow"));
+
+        tapItem("every_5");
+        QTRY_COMPARE(slideshow().every, 5);
+        tapItem("shuffle");
+        QTRY_COMPARE(slideshow().shuffle, false);
+
+        tapItem("photosBack");
+        QTRY_COMPARE(appId(), QString());
+    }
+
+    void deletingAPhotoAsksFirst()
+    {
+        const QStringList ids = openPhotos(2);
+        QTRY_VERIFY(shows("photo_" + ids[0]));
+        const auto stored = [&] { return PhotoStore(m_run.filePath("photos")).photo(ids[0]).has_value(); };
+
+        tapItem("photo_" + ids[0]);
+        QTRY_VERIFY(shows("detailDelete"));
+        QTest::qWait(400); // the whole dissolve: the button is where it looks
+        tapItem("detailDelete");
+        QTRY_VERIFY(shows("deleteConfirm"));
+        tapItem("deleteCancel");
+        QTRY_VERIFY(!shows("deleteConfirm"));
+        QVERIFY(stored());
+
+        tapItem("detailDelete");
+        tapItem("deleteConfirm");
+        QTRY_VERIFY(!stored());
+        QTRY_VERIFY(!shows("photo_" + ids[0]));
+        QVERIFY(shows("photo_" + ids[1]));
+    }
+
+    void withoutPhotosItOffersToAddThem()
+    {
+        openPhotos(0);
+        QTRY_VERIFY(shows("noPhotos"));
+        QVERIFY(!shows("photosAdd"));
+        openPhotos(1);
+        QTRY_VERIFY(shows("photosAdd"));
+        tapItem("photosAdd");
+        QTRY_VERIFY(shows("addPhotos"));
+        tapItem("photosBack"); // to the grid, not out of the app
+        QTRY_VERIFY(!shows("addPhotos"));
+        QCOMPARE(appId(), QStringLiteral("fotos"));
     }
 
     void aNewPhotoDissolvesIn()

@@ -12,6 +12,7 @@ qt_add_qml_module(espresso_system
         openmeteo.h openmeteo.cpp
         weatherfetcher.h weatherfetcher.cpp
         wallpaper.h wallpaper.cpp
+        photos.h photos.cpp
         backlight.h backlight.cpp
         orientation.h orientation.cpp
         power.h power.cpp

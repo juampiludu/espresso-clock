@@ -17,6 +17,9 @@ qt_add_qml_module(espresso_app
         pages/calendar.mjs
         pages/AppsPage.qml
         pages/SystemScreen.qml
+        pages/PhotosScreen.qml
+        pages/PhotosAdd.qml
+        pages/PhotoDetail.qml
         pages/PlaceholderPage.qml
 )
 

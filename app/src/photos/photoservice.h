@@ -16,13 +16,16 @@
 //
 //   GET    /                          the web page
 //   GET    /api/state                 photos, the current one, the interval
-//   POST   /api/photos?name=x.jpg     body: a picture -> 201 and its entry
+//   POST   /api/photos?name=x.jpg     body: a picture -> 201 and its entry;
+//                                     &n=3&of=8: the third of a batch of eight
 //   PATCH  /api/photos/<id>           {"crop":{x,y,zoom}} and/or {"rotating":bool}
 //   DELETE /api/photos/<id>
-//   PUT    /api/show                  {"current":id} and/or {"every":minutes}
+//   PUT    /api/show                  {"current":id}, {"every":minutes}, {"shuffle":bool}
 //   GET    /photos/<id>/<rev>/<kind>  kind: source, screen, thumb or frost
 //
-// The changes answer with the new state. There is no password: anyone in the
+// The changes answer with the new state. Every change, also the progress of an
+// upload, rewrites show.json, so a program on the tablet can watch the library
+// (inotify) and ask for the state only then. There is no password: anyone in the
 // home network may use it (user, 2026-12-29). What is kept out is *other web
 // pages* open in a browser of that network, see refuse().
 //
@@ -67,6 +70,7 @@ private:
     void reload();      // the library changed on disk
     void saveShow();    // the slideshow changed: write it, set the timer
     void rotateIfDue();
+    void setReceiving(int number, int of); // 0, 0: nothing on its way
 
     const QString m_library;
     const PhotoStore m_store;
@@ -74,6 +78,10 @@ private:
     Slideshow m_show;
     QThreadPool m_worker;
     QTimer m_timer;
+    // The upload in progress: photo `number` of a batch of `of`. Forgotten
+    // after a while: the phone may leave in the middle.
+    struct { int number = 0; int of = 0; } m_receiving;
+    QTimer m_receivingTimeout;
     QHttpServer m_server;
     QTcpServer *m_tcp = nullptr;
 };

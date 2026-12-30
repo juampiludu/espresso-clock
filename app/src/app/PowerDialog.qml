@@ -69,29 +69,6 @@ Item {
         onClicked: dialog.cancel()
     }
 
-    component DialogButton: Rectangle {
-        id: button
-        required property string label
-        property color ink: Theme.ink
-        signal clicked()
-        height: 56
-        radius: 28
-        color: Theme.chip
-        opacity: tap.pressed ? 0.75 : 1
-        Text {
-            anchors.centerIn: parent
-            text: button.label
-            color: button.ink
-            font.family: Theme.fontFamily
-            font.pixelSize: 16
-            font.weight: Font.DemiBold
-        }
-        TapHandler {
-            id: tap
-            onTapped: button.clicked()
-        }
-    }
-
     Item {
         anchors.centerIn: parent
         width: dialog.current ? 484 : 464
@@ -147,12 +124,12 @@ Item {
             Row {
                 width: parent.width
                 spacing: 12
-                DialogButton {
+                PillButton {
                     width: (parent.width - parent.spacing) / 2
                     label: "Cancelar"
                     onClicked: dialog.cancel()
                 }
-                DialogButton {
+                PillButton {
                     objectName: "dialogConfirm"
                     width: (parent.width - parent.spacing) / 2
                     label: dialog.current?.verb ?? ""
@@ -203,7 +180,7 @@ Item {
             Item {
                 width: parent.width
                 height: 62 // 6 more than the rows' gap above it
-                DialogButton {
+                PillButton {
                     anchors.bottom: parent.bottom
                     width: parent.width
                     label: "Cancelar"

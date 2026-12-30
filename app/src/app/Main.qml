@@ -39,11 +39,16 @@ Window {
     property string appId: ""
     property string appTitle: ""
     property string appIcon: ""
+    // An app that covers the status bar too (a photo on the full screen).
+    property bool immersive: false
+    // The view an app starts on (development: ESPRESSO_APP=fotos:agregar).
+    property string appView: ""
     function openApp(id, title, icon) {
         if (id === "energia") { // power lives in the quick panel
             panel.open()
             return
         }
+        immersive = false
         appTitle = title
         appIcon = icon
         appId = id
@@ -54,8 +59,11 @@ Window {
         Theme.night = startNight
         pager.positionViewAtIndex(initialPage, ListView.Beginning)
         pager.currentIndex = initialPage
-        if (startApp !== "")
-            openApp(startApp, startApp === "sistema" ? "Sistema" : startApp, "info")
+        if (startApp !== "") {
+            const [id, view] = startApp.split(":")
+            appView = view ?? ""
+            openApp(id, id === "sistema" ? "Sistema" : id, "info")
+        }
         if (startPanel || startDialog !== "")
             panel.progress = 1
         if (startDialog !== "")
@@ -76,6 +84,13 @@ Window {
         target: SystemInfo
         property: "active"
         value: pager.currentIndex === 3 || panel.isOpen || root.appId === "sistema"
+    }
+
+    // The photo library is followed only while its screen is open.
+    Binding {
+        target: Photos
+        property: "active"
+        value: root.appId === "fotos"
     }
 
     // NetworkManager says when WiFi comes back: the weather retries at once
@@ -185,7 +200,8 @@ Window {
         }
 
         // The open app: a header with the back button and the title, then the
-        // app itself. Apps that later stages build are placeholders.
+        // app itself. Apps that later stages build are placeholders. "Fondos y
+        // fotos" has views of its own, so it draws its header too.
         Item {
             id: appScreen
             anchors.fill: parent
@@ -194,6 +210,7 @@ Window {
             Behavior on opacity { NumberAnimation { duration: Theme.fadeMs; easing.type: Theme.fadeEasing } }
 
             Row {
+                visible: root.appId !== "fotos"
                 x: Theme.margin - 6
                 y: 56
                 spacing: 12
@@ -210,9 +227,21 @@ Window {
 
             Loader {
                 anchors.fill: parent
-                anchors.topMargin: 122
+                anchors.topMargin: root.appId === "fotos" ? 0 : 122
                 active: root.appId !== ""
-                sourceComponent: root.appId === "sistema" ? systemApp : placeholderApp
+                sourceComponent: root.appId === "sistema" ? systemApp
+                    : root.appId === "fotos" ? photosApp : placeholderApp
+            }
+            Component {
+                id: photosApp
+                PhotosScreen {
+                    startView: root.appView
+                    onImmersiveChanged: root.immersive = immersive
+                    onClosed: {
+                        root.appId = ""
+                        root.immersive = false
+                    }
+                }
             }
             Component {
                 id: systemApp
@@ -223,7 +252,7 @@ Window {
                 PlaceholderPage {
                     title: root.appTitle
                     icon: root.appIcon
-                    stage: ({ fotos: "4.6", teclado: "4.8", terminal: "4.8" })[root.appId] || "4.7"
+                    stage: ({ teclado: "4.8", terminal: "4.8" })[root.appId] || "4.7"
                 }
             }
         }
@@ -236,6 +265,9 @@ Window {
             anchors.leftMargin: Theme.margin
             anchors.rightMargin: Theme.margin
             showTime: pager.currentIndex !== 0 || root.appId !== ""
+            opacity: root.immersive ? 0 : 1
+            visible: opacity > 0
+            Behavior on opacity { NumberAnimation { duration: Theme.fadeMs; easing.type: Theme.fadeEasing } }
         }
 
         TabBar {

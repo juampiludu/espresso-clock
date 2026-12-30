@@ -21,15 +21,6 @@ Rectangle {
     property real sharpness: 0
     readonly property real photoAmount: Wallpaper.available ? 1 - Theme.nightAmount : 0
 
-    // The photo's own darkening behind the clock, on top of the fixed gradient.
-    // Both have the same tint, so they add up to one gradient: one layer to
-    // draw instead of two.
-    property real scrim: Wallpaper.scrim
-    Behavior on scrim { NumberAnimation { duration: Theme.fadeMs * 2; easing.type: Theme.fadeEasing } }
-    function veil(amount) {
-        return Theme.alpha(Theme.paletteDeep, 1 - (1 - amount) * (1 - scrim))
-    }
-
     color: Theme.base
 
     // No photo: a faint glow of the accent fading into the background.
@@ -73,16 +64,10 @@ Rectangle {
                 anchors.fill: parent
                 source: Wallpaper.source
             }
-            // Darker at the top (status bar) and the bottom (weather, tabs) so
-            // white text stays legible on any photo.
-            Rectangle {
+            ClockVeil {
                 anchors.fill: parent
-                gradient: Gradient {
-                    GradientStop { position: 0.00; color: backdrop.veil(0.50) }
-                    GradientStop { position: 0.32; color: backdrop.veil(0.08) }
-                    GradientStop { position: 0.58; color: backdrop.veil(0.20) }
-                    GradientStop { position: 1.00; color: backdrop.veil(0.70) }
-                }
+                scrim: Wallpaper.scrim
+                Behavior on scrim { NumberAnimation { duration: Theme.fadeMs * 2; easing.type: Theme.fadeEasing } }
             }
         }
     }

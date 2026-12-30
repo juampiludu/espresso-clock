@@ -1,15 +1,15 @@
 # EspressoClock.Ui: the design system (tokens, fonts, icons) and reusable
-# components. Mostly QML, plus IconProvider (C++), which renders the SVG icons,
-# and FrostProvider (C++), which blurs the photo for the backdrop. FrozenBlur
+# components. Mostly QML, plus the image providers (C++): SVG icons, the blurred
+# photo of the backdrop, QR codes and pictures with round corners. FrozenBlur
 # blurs a still of the screen behind a dialog, once, on the GPU.
 qt_add_library(espresso_ui STATIC)
 
 set_source_files_properties(Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 set(ICONS
-    alert apps arrow-left battery battery-alert battery-full battery-level battery-thermo bolt calendar chevron-left chevron-right clock cloud cloud-off download
-    drop edit fog gauge image info keyboard lock moon more pin power rain restart
-    plug plug-off rotate saver settings snow storm sun sunrise terminal thermometer umbrella weather wifi
+    alert apps arrow-left battery battery-alert battery-full battery-level battery-thermo bolt calendar check chevron-left chevron-right clock cloud cloud-off download
+    drop edit fog gauge image info keyboard lock moon more pin plus power rain restart
+    plug plug-off rotate saver settings snow storm sun sunrise terminal thermometer trash umbrella weather wifi
     wifi-off wind wrench
 )
 list(TRANSFORM ICONS PREPEND "icons/")
@@ -22,6 +22,10 @@ qt_add_qml_module(espresso_ui
     SOURCES
         iconprovider.h iconprovider.cpp
         frostprovider.h frostprovider.cpp
+        qrcode.h qrcode.cpp
+        qrprovider.h qrprovider.cpp
+        roundedprovider.h roundedprovider.cpp
+        imageproviders.h imageproviders.cpp
         palettes.h palettes.cpp
     QML_FILES
         Theme.qml
@@ -37,6 +41,10 @@ qt_add_qml_module(espresso_ui
         InfoPill.qml
         Ring.qml
         FrozenBlur.qml
+        BigClock.qml
+        ClockVeil.qml
+        PillButton.qml
+        Toggle.qml
     RESOURCES
         ${ICONS}
         fonts/Outfit-Variable.ttf

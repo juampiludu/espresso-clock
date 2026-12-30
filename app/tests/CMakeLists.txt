@@ -5,7 +5,7 @@ target_link_libraries(tst_imaging PRIVATE Qt6::Test espresso_imaging)
 add_test(NAME tst_imaging COMMAND tst_imaging)
 
 qt_add_executable(tst_photos tst_photos.cpp)
-target_link_libraries(tst_photos PRIVATE Qt6::Test Qt6::Network espresso_photoservice)
+target_link_libraries(tst_photos PRIVATE Qt6::Test Qt6::Network espresso_photoservice espresso_system)
 add_test(NAME tst_photos COMMAND tst_photos)
 
 qt_add_executable(tst_system tst_system.cpp)
@@ -24,7 +24,7 @@ set_tests_properties(tst_ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
 # The real window and pages, offscreen, driven with synthetic touches.
 qt_add_executable(tst_app tst_app.cpp)
-target_link_libraries(tst_app PRIVATE Qt6::Test espresso_app espresso_appplugin)
+target_link_libraries(tst_app PRIVATE Qt6::Test espresso_app espresso_appplugin espresso_photoservice)
 add_test(NAME tst_app COMMAND tst_app)
 # Software scene graph: no GPU needed (shader effects simply do not draw).
 # No sysfs, weather or wallpaper: the backends report "not available"

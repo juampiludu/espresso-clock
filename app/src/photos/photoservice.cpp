@@ -65,6 +65,9 @@ PhotoService::PhotoService(const QString &library, QObject *parent)
     m_timer.setSingleShot(true);
     m_timer.setTimerType(Qt::VeryCoarseTimer);
     connect(&m_timer, &QTimer::timeout, this, &PhotoService::rotateIfDue);
+    m_receivingTimeout.setSingleShot(true);
+    m_receivingTimeout.setInterval(30'000);
+    connect(&m_receivingTimeout, &QTimer::timeout, this, [this] { setReceiving(0, 0); });
 
     QHttpServerConfiguration configuration;
     configuration.setMaximumBodySize(kMaxUpload);
@@ -169,10 +172,16 @@ QFuture<QHttpServerResponse> PhotoService::upload(const QHttpServerRequest &requ
     if (m_photos.size() >= PhotoStore::kMaxPhotos)
         return ready(failure(Status::InsufficientStorage, "full"));
     // The name is only a label, never a path.
-    const QString name = QUrlQuery(request.url()).queryItemValue(QStringLiteral("name"), QUrl::FullyDecoded).left(120);
+    const QUrlQuery query(request.url());
+    const QString name = query.queryItemValue(QStringLiteral("name"), QUrl::FullyDecoded).left(120);
+    const int of = std::clamp(query.queryItemValue(QStringLiteral("of")).toInt(), 1, 9999);
+    const int number = std::clamp(query.queryItemValue(QStringLiteral("n")).toInt(), 1, of);
+    setReceiving(number, of);
     return QtConcurrent::run(&m_worker,
                              [store = m_store, file = request.body(), name]() mutable { return store.add(file, name); })
-        .then(this, [this](const std::optional<PhotoStore::Photo> &photo) {
+        .then(this, [this, last = number == of](const std::optional<PhotoStore::Photo> &photo) {
+            if (last)
+                setReceiving(0, 0);
             if (!photo)
                 return failure(Status::UnprocessableEntity, "unreadable");
             reload();
@@ -217,11 +226,15 @@ QHttpServerResponse PhotoService::setShow(const QHttpServerRequest &request)
         return failure(Status::BadRequest, "json");
     const QJsonValue every = (*json)[QStringLiteral("every")];
     const QJsonValue current = (*json)[QStringLiteral("current")];
+    const QJsonValue shuffle = (*json)[QStringLiteral("shuffle")];
     if (!every.isUndefined() && !Slideshow::isInterval(every.toInt(-1)))
         return failure(Status::BadRequest, "every");
     if (!current.isUndefined() && !has(current.toString()))
         return failure(Status::NotFound, "missing");
+    if (!shuffle.isUndefined() && !shuffle.isBool())
+        return failure(Status::BadRequest, "shuffle");
 
+    m_show.shuffle = shuffle.toBool(m_show.shuffle);
     const QDateTime now = QDateTime::currentDateTimeUtc();
     if (!every.isUndefined()) {
         m_show.every = every.toInt();
@@ -238,10 +251,17 @@ QHttpServerResponse PhotoService::state() const
     QJsonArray photos;
     for (const PhotoStore::Photo &photo : m_photos)
         photos.append(describe(photo));
-    return QJsonObject{{QStringLiteral("photos"), photos},
-                       {QStringLiteral("current"), m_show.current},
-                       {QStringLiteral("every"), m_show.every},
-                       {QStringLiteral("max"), PhotoStore::kMaxPhotos}};
+    QJsonObject json{{QStringLiteral("photos"), photos},
+                     {QStringLiteral("current"), m_show.current},
+                     {QStringLiteral("every"), m_show.every},
+                     {QStringLiteral("shuffle"), m_show.shuffle},
+                     {QStringLiteral("max"), PhotoStore::kMaxPhotos}};
+    if (const QDateTime next = m_show.next(ids()); next.isValid())
+        json[QStringLiteral("next")] = next.toString(Qt::ISODate);
+    if (m_receiving.of > 0)
+        json[QStringLiteral("receiving")] = QJsonObject{{QStringLiteral("number"), m_receiving.number},
+                                                        {QStringLiteral("of"), m_receiving.of}};
+    return json;
 }
 
 QJsonObject PhotoService::describe(const PhotoStore::Photo &photo) const
@@ -317,4 +337,14 @@ void PhotoService::rotateIfDue()
     if (m_show.remaining(now) == 0)
         m_show.advance(ids(), now);
     saveShow();
+}
+
+void PhotoService::setReceiving(int number, int of)
+{
+    m_receiving = {number, of};
+    if (of > 0)
+        m_receivingTimeout.start();
+    else
+        m_receivingTimeout.stop();
+    saveShow(); // tells whoever watches the library
 }

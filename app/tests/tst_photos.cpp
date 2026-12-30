@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
-// The slideshow's rules, and the photo service over real HTTP requests.
+// The slideshow's rules, the photo service over real HTTP requests, and the
+// clock's model of the library (Photos) against that service.
+#include "photos.h"
 #include "photoservice.h"
 
 #include <QBuffer>
@@ -104,6 +106,37 @@ private slots:
         }
     }
 
+    void inOrderGoesAround()
+    {
+        const QStringList library{"a", "b", "c", "d"};
+        Slideshow show;
+        show.shuffle = false;
+        show.off = {"c"};
+        show.reconcile(library, kNoon);
+        QString seen;
+        for (int i = 0; i < 5; ++i) {
+            seen += show.current;
+            QVERIFY(show.advance(library, kNoon));
+        }
+        QCOMPARE(seen, "abdab");
+        show.show("c", kNoon); // shown by hand, though out of the rotation
+        QVERIFY(show.advance(library, kNoon));
+        QCOMPARE(show.current, "d");
+    }
+
+    void nextChange()
+    {
+        Slideshow show;
+        show.show("a", kNoon);
+        QCOMPARE(show.next({"a", "b"}), kNoon.addSecs(1800));
+        QVERIFY(!show.next({"a"}).isValid());
+        show.off = {"b"};
+        QVERIFY(!show.next({"a", "b"}).isValid());
+        show.off.clear();
+        show.every = 0;
+        QVERIFY(!show.next({"a", "b"}).isValid());
+    }
+
     void onePhotoStays()
     {
         Slideshow show;
@@ -143,6 +176,7 @@ private slots:
         QTemporaryDir dir;
         Slideshow show;
         show.every = 1440;
+        show.shuffle = false;
         show.off = {"b"};
         show.show("a", kNoon);
         QVERIFY(show.save(dir.path()));
@@ -150,6 +184,7 @@ private slots:
         QCOMPARE(read.current, "a");
         QCOMPARE(read.since, kNoon);
         QCOMPARE(read.every, 1440);
+        QCOMPARE(read.shuffle, false);
         QCOMPARE(read.off, show.off);
         QCOMPARE(read.round, show.round);
     }
@@ -193,6 +228,17 @@ private slots:
         QCOMPARE(send("GET", "/photos/..%2F..%2Fetc/1/screen").status, 404);
     }
 
+    void tellsTheProgressOfABatch()
+    {
+        QVERIFY(!state().contains("receiving"));
+        QCOMPARE(send("POST", "/api/photos?name=a&n=1&of=2", jpeg(Qt::darkRed, Qt::darkRed)).status, 201);
+        QCOMPARE(state()["receiving"].toObject(), (QJsonObject{{"number", 1}, {"of", 2}}));
+        QCOMPARE(send("POST", "/api/photos?name=b&n=2&of=2", "no es una foto").status, 422);
+        QVERIFY(!state().contains("receiving"));
+        QCOMPARE(send("POST", "/api/photos?name=c&n=-4&of=x", jpeg(Qt::darkBlue, Qt::darkBlue)).status, 201);
+        QVERIFY(!state().contains("receiving"));
+    }
+
     void refusesBadUploads()
     {
         QCOMPARE(send("POST", "/api/photos?name=x", "no es una foto").status, 422);
@@ -231,6 +277,9 @@ private slots:
         QCOMPARE(send("PUT", "/api/show", R"({"every":7})").status, 400);
         QCOMPARE(send("PUT", "/api/show", R"({"current":"0123456789abcdef"})").status, 404);
         QCOMPARE(send("PUT", "/api/show", "[]").status, 400);
+        QCOMPARE(send("PUT", "/api/show", R"({"shuffle":1})").status, 400);
+        QCOMPARE(send("PUT", "/api/show", R"({"shuffle":false})").json()["shuffle"].toBool(true), false);
+        now = state();
 
         // Everything survives a restart.
         m_service = std::make_unique<PhotoService>(m_dir->path());
@@ -261,6 +310,91 @@ private slots:
         QCOMPARE(state()["photos"].toArray().size(), 1);
         QCOMPARE(state()["every"].toInt(), 30);
         QCOMPARE(send("PUT", "/api/show", R"({"every":5})", own).status, 200);
+    }
+
+    // ---- The clock's side
+
+    std::unique_ptr<Photos> client()
+    {
+        qputenv("ESPRESSO_PHOTOS", QFile::encodeName(m_dir->path()));
+        qputenv("ESPRESSO_PHOTOS_URL", "http://127.0.0.1:" + QByteArray::number(m_service->port()));
+        return std::make_unique<Photos>();
+    }
+
+    void theClockFollowsTheLibrary()
+    {
+        const QString a = add(Qt::darkRed, Qt::darkRed);
+        const auto photos = client();
+        QTest::qWait(100);
+        QCOMPARE(photos->status(), Photos::Loading); // nothing is asked for while it is off
+        photos->setActive(true);
+        QTRY_COMPARE(photos->count(), 1);
+        QCOMPARE(photos->status(), Photos::Ready);
+        QCOMPARE(photos->current(), a);
+        QVERIFY(!photos->next().isValid()); // there is no other photo
+        QVERIFY(QFile::exists(photos->photo(a)["screen"].toString()));
+        QVERIFY(QFile::exists(photos->data(photos->index(0), Photos::ThumbRole).toString()));
+
+        // Uploads from a phone show up on their own, without a new grid.
+        QSignalSpy resets(photos.get(), &Photos::modelReset);
+        QSignalSpy inserted(photos.get(), &Photos::rowsInserted);
+        QCOMPARE(send("POST", "/api/photos?name=b&n=1&of=3", jpeg(Qt::darkBlue, Qt::darkBlue)).status, 201);
+        QTRY_COMPARE(photos->count(), 2);
+        QTRY_COMPARE(photos->receiving(), 1);
+        QCOMPARE(photos->receivingOf(), 3);
+        QVERIFY(photos->next().isValid());
+        QCOMPARE(inserted.size(), 1);
+
+        QSignalSpy removed(photos.get(), &Photos::rowsRemoved);
+        QCOMPARE(send("DELETE", "/api/photos/" + a).status, 200);
+        QTRY_COMPARE(photos->count(), 1);
+        QCOMPARE(removed.size(), 1);
+        QCOMPARE(resets.size(), 0);
+        QVERIFY(photos->photo(a).isEmpty());
+        QVERIFY(photos->current() != a);
+
+        photos->setActive(false);
+        add(Qt::darkGreen, Qt::darkGreen);
+        QTest::qWait(300);
+        QCOMPARE(photos->count(), 1); // off again
+    }
+
+    void theClockChangesTheLibrary()
+    {
+        const QString a = add(Qt::darkRed, Qt::darkRed);
+        const QString b = add(Qt::darkBlue, Qt::darkBlue);
+        const auto photos = client();
+        photos->setActive(true);
+        QTRY_COMPARE(photos->count(), 2);
+        photos->show(b);
+        QTRY_COMPARE(photos->current(), b);
+        photos->setRotating(a, false);
+        QTRY_COMPARE(photos->rotating(), 1);
+        photos->setEvery(1440);
+        QTRY_COMPARE(photos->every(), 1440);
+        photos->setShuffle(false);
+        QTRY_COMPARE(photos->shuffle(), false);
+        QCOMPARE(state()["every"].toInt(), 1440);
+        photos->remove(b);
+        QTRY_COMPARE(photos->count(), 1);
+        QCOMPARE(photos->current(), a);
+
+        QSignalSpy failed(photos.get(), &Photos::failed);
+        photos->show(b); // it is gone
+        QVERIFY(failed.wait());
+        QCOMPARE(photos->status(), Photos::Ready); // refused, but the service is there
+    }
+
+    void theClockWaitsForTheService()
+    {
+        const quint16 port = m_service->port();
+        const auto photos = client();
+        m_service.reset();
+        photos->setActive(true);
+        QTRY_COMPARE(photos->status(), Photos::Offline);
+        m_service = std::make_unique<PhotoService>(m_dir->path());
+        QVERIFY(m_service->listen(QHostAddress::LocalHost, port));
+        QTRY_COMPARE(photos->status(), Photos::Ready);
     }
 
     void trustedNames()

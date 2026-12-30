@@ -4,8 +4,12 @@
 #include "iconprovider.h"
 #include "palettes.h"
 #include "photorender.h"
+#include "qrcode.h"
+#include "qrprovider.h"
+#include "roundedprovider.h"
 
 #include <QJSEngine>
+#include <QTemporaryDir>
 #include <QTest>
 
 class TestUi : public QObject
@@ -155,6 +159,81 @@ private slots:
         for (int y = 0; y < 24; ++y)
             for (int x = 0; x < 24; ++x)
                 QCOMPARE(image.pixelColor(x, y).alpha(), 0);
+    }
+
+    // Module by module against python-qrcode 8, a well known encoder.
+    void qrCodeMatchesTheReference()
+    {
+        const QByteArray expected =
+            "#######.######.#..#######"
+            "#.....#..#..##....#.....#"
+            "#.###.#..####.#...#.###.#"
+            "#.###.#.####....#.#.###.#"
+            "#.###.#.###.#.##..#.###.#"
+            "#.....#.#.#.....#.#.....#"
+            "#######.#.#.#.#.#.#######"
+            "........#.####.##........"
+            "#...#.#####.##..######..#"
+            ".####..###..####.#.###.#."
+            ".##.#.####.#...###.#.##.."
+            "#.#.#..##...#.#..##.#.##."
+            "###...#..##..###..#..####"
+            "###.##..###.#..#...##..#."
+            "..#.#.#..#.######.##.##.."
+            "...#.....#.#.#.####..###."
+            "###..##.###.##.########.."
+            "........###..####...#.#.."
+            "#######.#.#.....#.#.##..."
+            "#.....#...#.#.###...#####"
+            "#.###.#.#..#.##.#####.#.#"
+            "#.###.#..##.#...#.#..####"
+            "#.###.#..#.####.#.#....#."
+            "#.....#..#.#.#...#.#####."
+            "#######.###.##...##...###";
+        const QImage code = QrCode::encode("http://192.168.1.5");
+        QCOMPARE(code.size(), QSize(25, 25));
+        QByteArray modules;
+        for (int y = 0; y < 25; ++y)
+            for (int x = 0; x < 25; ++x)
+                modules += code.pixelColor(x, y) == Qt::black ? '#' : '.';
+        QCOMPARE(modules, expected);
+    }
+
+    void qrCodeSizes()
+    {
+        QCOMPARE(QrCode::encode(QByteArray(14, 'x')).width(), 21);
+        QCOMPARE(QrCode::encode(QByteArray(15, 'x')).width(), 25);
+        QCOMPARE(QrCode::encode(QByteArray(27, 'x')).width(), 29);
+        QCOMPARE(QrCode::encode(QByteArray(QrCode::kMaxBytes, 'x')).width(), 29);
+        QVERIFY(QrCode::encode(QByteArray(QrCode::kMaxBytes + 1, 'x')).isNull());
+        QVERIFY(QrCode::encode({}).isNull());
+
+        // Every module as large as the others: 11 whole pixels, centered.
+        QSize size;
+        const QImage image = QrProvider().requestImage("http%3A%2F%2F192.168.1.5", &size, QSize(292, 292));
+        QCOMPARE(size, QSize(292, 292));
+        QCOMPARE(image.pixelColor(7, 7), QColor(Qt::white));
+        QCOMPARE(image.pixelColor(8, 8), QColor(Qt::black));
+        QCOMPARE(image.pixelColor(8 + 7 * 11 - 1, 8), QColor(Qt::black)); // the finder is 7 wide
+        QCOMPARE(image.pixelColor(8 + 7 * 11, 8), QColor(Qt::white));
+    }
+
+    void roundedPictures()
+    {
+        QTemporaryDir dir;
+        QImage photo(320, 188, QImage::Format_RGB32);
+        photo.fill(Qt::darkCyan);
+        const QString path = dir.filePath("con espacio.png");
+        QVERIFY(photo.save(path));
+        QSize size;
+        const QImage image = RoundedProvider().requestImage(
+            "22/" + QString::fromLatin1(QUrl::toPercentEncoding(path)), &size, QSize(202, 118));
+        QCOMPARE(size, QSize(202, 118));
+        for (const QPoint corner : {QPoint(0, 0), QPoint(201, 0), QPoint(0, 117), QPoint(201, 117)})
+            QCOMPARE(image.pixelColor(corner).alpha(), 0);
+        for (const QPoint inside : {QPoint(100, 60), QPoint(22, 0), QPoint(0, 60), QPoint(201, 60), QPoint(100, 117)})
+            QCOMPARE(image.pixelColor(inside), QColor(Qt::darkCyan));
+        QVERIFY(RoundedProvider().requestImage("22/%2Fnope.jpg", &size, QSize(10, 10)).isNull());
     }
 };
 

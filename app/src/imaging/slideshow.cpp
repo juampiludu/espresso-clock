@@ -8,6 +8,8 @@
 #include <QRandomGenerator>
 #include <QSaveFile>
 
+#include <algorithm>
+
 namespace {
 QString filePath(const QString &library)
 {
@@ -39,6 +41,7 @@ Slideshow Slideshow::load(const QString &library)
     s.since = QDateTime::fromString(json[QStringLiteral("since")].toString(), Qt::ISODate);
     if (const int every = json[QStringLiteral("every")].toInt(s.every); isInterval(every))
         s.every = every;
+    s.shuffle = json[QStringLiteral("shuffle")].toBool(s.shuffle);
     s.off = strings(json[QStringLiteral("off")]);
     s.round = strings(json[QStringLiteral("round")]);
     return s;
@@ -51,6 +54,7 @@ bool Slideshow::save(const QString &library) const
         {QStringLiteral("current"), current},
         {QStringLiteral("since"), since.toString(Qt::ISODate)},
         {QStringLiteral("every"), every},
+        {QStringLiteral("shuffle"), shuffle},
         {QStringLiteral("off"), QJsonArray::fromStringList(off)},
         {QStringLiteral("round"), QJsonArray::fromStringList(round)},
     };
@@ -68,6 +72,21 @@ void Slideshow::show(const QString &id, const QDateTime &now)
 
 bool Slideshow::advance(const QStringList &library, const QDateTime &now)
 {
+    if (!shuffle) {
+        // The one after `current`, going around. When `current` was deleted
+        // indexOf() is -1, so this starts from the first.
+        const qsizetype from = library.indexOf(current);
+        for (qsizetype i = 1; i <= library.size(); ++i) {
+            const QString &id = library.at((from + i) % library.size());
+            if (id != current && !off.contains(id)) {
+                show(id, now);
+                return true;
+            }
+        }
+        since = now;
+        return false;
+    }
+
     QStringList next;
     const auto collect = [&] {
         for (const QString &id : library)
@@ -109,4 +128,11 @@ qint64 Slideshow::remaining(const QDateTime &now) const
     if (!since.isValid() || since > now)
         return since.isValid() ? whole : 0;
     return qMax<qint64>(0, whole - since.msecsTo(now));
+}
+
+QDateTime Slideshow::next(const QStringList &library) const
+{
+    const bool others = std::any_of(library.begin(), library.end(),
+                                    [&](const QString &id) { return id != current && !off.contains(id); });
+    return every > 0 && others ? since.addSecs(qint64(every) * 60) : QDateTime();
 }

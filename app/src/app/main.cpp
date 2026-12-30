@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
-#include "frostprovider.h"
-#include "iconprovider.h"
+#include "imageproviders.h"
 #include "signalwatcher.h"
 
 #include <QGuiApplication>
@@ -24,15 +23,14 @@ int main(int argc, char *argv[])
     QObject::connect(&stopSignals, &SignalWatcher::received, &app, &QCoreApplication::quit);
 
     QQmlApplicationEngine engine;
-    // The engine takes ownership of the provider.
-    engine.addImageProvider(QStringLiteral("icon"), new IconProvider);
-    engine.addImageProvider(QStringLiteral("frost"), new FrostProvider);
+    addImageProviders(engine);
 
     // Development switches (also used to take screenshots on the PC):
     //   ESPRESSO_PAGE=<n>      start on page n
     //   ESPRESSO_NIGHT=1       start in night mode
     //   ESPRESSO_PANEL=1       start with the quick panel open
-    //   ESPRESSO_APP=<id>      start with an app open (e.g. sistema)
+    //   ESPRESSO_APP=<id>      start with an app open: sistema, or fotos and one
+    //                          of its views (fotos:foto, borrar, agregar)
     //   ESPRESSO_NOTICE=1      start with the discharge notice shown
     //   ESPRESSO_DIALOG=<mode> start with a power dialog open (apagar, reiniciar,
     //                          avanzado, app, recovery, download)

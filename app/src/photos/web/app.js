@@ -268,9 +268,9 @@ async function shrink(file) {
 
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
-async function send(file) {
+async function send(file, number, of) {
   const blob = await shrink(file);
-  const path = `/api/photos?name=${encodeURIComponent(file.name)}`;
+  const path = `/api/photos?name=${encodeURIComponent(file.name)}&n=${number}&of=${of}`;
   for (let attempt = 1; ; ++attempt) {
     try {
       return await api('POST', path, blob);
@@ -296,7 +296,7 @@ async function upload(files) {
     $('count').textContent = `${i + 1} de ${files.length}`;
     $('bar').firstElementChild.style.width = `${(i + 0.5) / files.length * 100}%`;
     try {
-      await send(file);
+      await send(file, i + 1, files.length);
     } catch (error) {
       if (error.status === 507) { full = true; break; }
       failed.push(file.name);
