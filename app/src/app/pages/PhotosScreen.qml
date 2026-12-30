@@ -2,7 +2,8 @@
 //
 // "Fondos y fotos", as in the canvas page of the same name (4.6). Its views:
 //   grilla    the slideshow's settings and every photo (or, instead of them,
-//             what is wrong: no photos yet, or no service);
+//             what is wrong: no photos yet, a copy of them on the microSD
+//             to bring back, or no service);
 //   agregar   the QR code that opens the web page on a phone (PhotosAdd);
 //   foto      one photo as the clock shows it (PhotoDetail), full screen.
 // Everything comes from Photos, which asks espresso-photos for the changes.
@@ -72,7 +73,9 @@ Item {
         property string title
         property string body
         property string action: ""
+        property string other: "" // the second choice
         signal clicked()
+        signal otherClicked()
         spacing: 10
         Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter
@@ -99,16 +102,29 @@ Item {
             font.family: Theme.fontFamily
             font.pixelSize: Theme.textMd
         }
-        PillButton {
+        Row {
             anchors.horizontalCenter: parent.horizontalCenter
-            visible: message.action !== ""
-            height: 60
-            padding: 34
-            fontSize: 18
-            label: message.action
-            color: Theme.accent
-            ink: Theme.textOnAccent
-            onClicked: message.clicked()
+            spacing: 12
+            PillButton {
+                objectName: message.objectName + "Other"
+                visible: message.other !== ""
+                height: 60
+                padding: 30
+                fontSize: Theme.textMd
+                label: message.other
+                onClicked: message.otherClicked()
+            }
+            PillButton {
+                objectName: message.objectName + "Action"
+                visible: message.action !== ""
+                height: 60
+                padding: 34
+                fontSize: 18
+                label: message.action
+                color: Theme.accent
+                ink: Theme.textOnAccent
+                onClicked: message.clicked()
+            }
         }
     }
 
@@ -284,8 +300,8 @@ Item {
                 // Each cell has its gap on the right and below.
                 anchors.rightMargin: Theme.margin - gap
                 y: 125
-                height: parent.height - y
-                bottomMargin: 20 - gap
+                height: card.y - 14 - y
+                bottomMargin: -gap
                 cellWidth: Math.floor(width / 3)
                 cellHeight: Math.round((cellWidth - gap) * 600 / 1024) + gap
                 clip: true
@@ -368,6 +384,112 @@ Item {
                     }
                 }
             }
+
+            // The copy on the microSD.
+            Card {
+                id: card
+                objectName: "photosCard"
+                readonly property bool offers: Photos.restorable > 0 && Photos.cardState !== Photos.CardRestoring
+                anchors.left: show.right
+                anchors.leftMargin: 18
+                anchors.right: parent.right
+                anchors.rightMargin: Theme.margin
+                y: 520
+                height: 60
+                radius: 30
+
+                function gigabytes(bytes) {
+                    return bytes < 1e9 ? "Menos de 1 GB libre" : Math.floor(bytes / 1e9) + " GB libres"
+                }
+
+                Rectangle {
+                    id: cardIcon
+                    x: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 40
+                    height: 40
+                    radius: 20
+                    color: Theme.chip
+                    Icon {
+                        anchors.centerIn: parent
+                        name: Photos.cardState === Photos.CardFailed ? "alert" : "sdcard"
+                        size: 20
+                        color: Theme.ink
+                    }
+                }
+                Label {
+                    objectName: "cardText"
+                    anchors.left: cardIcon.right
+                    anchors.leftMargin: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: {
+                        if (Photos.cardState === Photos.CardRestoring)
+                            return "Recuperando fotos de la microSD…"
+                        if (card.offers)
+                            return "La microSD tiene " + Photos.restorable + (Photos.restorable === 1 ? " foto más" : " fotos más")
+                        switch (Photos.cardState) {
+                        case Photos.CardReady: return "Copia en la microSD al día"
+                        case Photos.CardCopying: return "Copiando a la microSD…"
+                        case Photos.CardFailed: return "No se pudo copiar a la microSD"
+                        default: return "Sin copia: no hay microSD"
+                        }
+                    }
+                }
+                Label {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 24
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: !card.offers && Photos.cardState !== Photos.NoCard
+                    text: Photos.cardState === Photos.CardRestoring
+                          ? (Photos.restoring === 1 ? "Falta 1" : "Faltan " + Photos.restoring)
+                          : card.gigabytes(Photos.cardFree)
+                    color: Theme.inkSoft
+                    font.pixelSize: 14
+                    font.weight: Font.Normal
+                }
+                Row {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: card.offers
+                    spacing: 8
+                    PillButton {
+                        objectName: "cardAside"
+                        height: 44
+                        padding: 18
+                        fontSize: 14
+                        label: "Dejarlas ahí"
+                        onClicked: Photos.setCardAside()
+                    }
+                    PillButton {
+                        objectName: "cardRestore"
+                        height: 44
+                        padding: 18
+                        fontSize: 14
+                        label: "Recuperar"
+                        color: Theme.accent
+                        ink: Theme.textOnAccent
+                        onClicked: Photos.restoreCard()
+                    }
+                }
+            }
+        }
+
+        // After a new installation, for example.
+        Message {
+            readonly property bool busy: Photos.cardState === Photos.CardRestoring
+            objectName: "recover"
+            anchors.centerIn: parent
+            anchors.verticalCenterOffset: 40
+            visible: screen.view !== "agregar" && Photos.count === 0 && Photos.status === Photos.Ready && Photos.restorable > 0
+            icon: "sdcard"
+            title: busy ? "Recuperando tus fotos…" : "Hay una copia de tus fotos en la microSD"
+            body: Photos.restorable + (Photos.restorable === 1 ? " foto, con su encuadre y la rotación."
+                                                               : " fotos, con sus encuadres y la rotación.")
+            other: busy ? "" : "Empezar de cero"
+            action: busy ? "" : "Recuperar todo"
+            onOtherClicked: Photos.setCardAside()
+            onClicked: Photos.restoreCard()
         }
 
         Message {
@@ -375,6 +497,7 @@ Item {
             anchors.centerIn: parent
             anchors.verticalCenterOffset: 40
             visible: screen.view !== "agregar" && Photos.count === 0 && Photos.status !== Photos.Loading
+                     && !(Photos.status === Photos.Ready && Photos.restorable > 0)
             icon: Photos.status === Photos.Offline ? "alert" : "image"
             title: Photos.status === Photos.Offline ? "No se pueden ver las fotos" : "Todavía no hay fotos"
             body: Photos.status === Photos.Offline ? "El servicio de fotos no responde. Si no vuelve solo, reiniciá la tablet."

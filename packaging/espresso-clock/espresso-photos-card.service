@@ -1,0 +1,17 @@
+[Unit]
+Description=espresso-photos: prepare the microSD card
+BindsTo=media-espresso.mount
+After=media-espresso.mount
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# The service writes only here. A new installation can give its user another
+# number, and then the files on the card belong to nobody.
+ExecStart=/usr/bin/install -d -m 755 -o espresso-photos -g espresso-photos /media/espresso/photos
+ExecStart=/usr/bin/find /media/espresso/photos ! -user espresso-photos -exec chown -h espresso-photos:espresso-photos {} +
+# It looks for the card when it starts. Nothing to do if it has not started yet.
+ExecStart=-/usr/bin/systemctl --no-block try-restart espresso-photos.service
+
+[Install]
+WantedBy=media-espresso.mount

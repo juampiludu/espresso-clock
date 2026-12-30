@@ -1,3 +1,5 @@
-# Start the clock and the photo service at boot.
+# Start the clock and the photo service at boot, and use the microSD card.
 enable espresso-clock.service
 enable espresso-photos.service
+enable espresso-photos-card.service
+enable media-espresso.mount

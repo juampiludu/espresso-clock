@@ -1,7 +1,8 @@
 # espresso-photos: the service that receives the photos over the home network
 # and decides which one the clock shows. The library is separate from the
 # executable so the tests can start the service themselves.
-qt_add_library(espresso_photoservice STATIC photoservice.h photoservice.cpp)
+qt_add_library(espresso_photoservice STATIC
+    photoservice.h photoservice.cpp photobackup.h photobackup.cpp)
 target_include_directories(espresso_photoservice PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(espresso_photoservice PUBLIC espresso_imaging Qt6::HttpServer Qt6::Concurrent)
 

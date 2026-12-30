@@ -208,7 +208,7 @@ Rectangle {
                 anchors.horizontalCenter: parent.horizontalCenter
                 topPadding: 10
                 bottomPadding: 22
-                text: "Se borra del reloj."
+                text: Photos.cardState === Photos.NoCard ? "Se borra del reloj." : "Se borra del reloj y de la copia en la microSD."
                 color: Theme.alpha(Theme.white, 0.78)
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.textSm

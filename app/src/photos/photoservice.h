@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #pragma once
 
+#include "photobackup.h"
 #include "photostore.h"
 #include "slideshow.h"
 
@@ -21,6 +22,8 @@
 //   PATCH  /api/photos/<id>           {"crop":{x,y,zoom}} and/or {"rotating":bool}
 //   DELETE /api/photos/<id>
 //   PUT    /api/show                  {"current":id}, {"every":minutes}, {"shuffle":bool}
+//   POST   /api/card/restore          brings back what only the microSD has
+//   POST   /api/card/aside            or leaves it there, out of the way
 //   GET    /photos/<id>/<rev>/<kind>  kind: source, screen, thumb or frost
 //
 // The changes answer with the new state. Every change, also the progress of an
@@ -31,6 +34,10 @@
 //
 // Pictures are processed one at a time on a low priority thread, so requests
 // keep being answered and one photo is all there is in memory.
+//
+// Every photo is also copied to the microSD, if there is one, see PhotoBackup.
+// The library never waits for the card: the copy is made afterwards, one photo
+// at a time on the same thread, so uploads get their turn in between.
 class PhotoService : public QObject
 {
     Q_OBJECT
@@ -39,7 +46,9 @@ public:
     // The page sends 2048 px JPEGs, far below this.
     static constexpr qint64 kMaxUpload = 12 * 1024 * 1024;
 
-    explicit PhotoService(const QString &library, QObject *parent = nullptr);
+    // `card`: the directory of the copy, see PhotoBackup. Looked for at the
+    // start: systemd starts the service again when a card appears.
+    explicit PhotoService(const QString &library, const QString &card = {}, QObject *parent = nullptr);
     ~PhotoService() override;
 
     bool listen(const QHostAddress &address, quint16 port);
@@ -59,7 +68,8 @@ private:
     void addRoutes();
     QFuture<Response> upload(const QHttpServerRequest &request);
     QFuture<Response> edit(const QString &id, const QHttpServerRequest &request);
-    QFuture<Response> changeLibrary(const Change &change);
+    // `done` runs after a change that worked, here.
+    QFuture<Response> changeLibrary(const Change &change, const std::function<void()> &done);
     Response setShow(const QHttpServerRequest &request);
     Response state() const;
     QJsonObject describe(const PhotoStore::Photo &photo) const;
@@ -72,6 +82,15 @@ private:
     void rotateIfDue();
     void setReceiving(int number, int of); // 0, 0: nothing on its way
 
+    Response restoreCard();
+    Response setCardAside();
+    void copyToCard(const QString &id);
+    void copyShowToCard();
+    void forgetOnCard(const QString &id); // the photo was deleted
+    void nextCardStep();
+    void setCardState(const QString &state);
+    void saveDeleted() const;
+
     const QString m_library;
     const PhotoStore m_store;
     QList<PhotoStore::Photo> m_photos; // what m_store holds, without reading it again
@@ -82,6 +101,20 @@ private:
     // after a while: the phone may leave in the middle.
     struct { int number = 0; int of = 0; } m_receiving;
     QTimer m_receivingTimeout;
+
+    // What is left to do on the card. After an error it waits for the next change.
+    const PhotoBackup m_backup;
+    QString m_cardState = QStringLiteral("none"); // ok, copying, restoring or failed
+    qint64 m_cardFree = 0;
+    QStringList m_restorable; // only on the card
+    QStringList m_deleted;    // to delete from the card; kept in deleted.json
+    QStringList m_toRestore;
+    QStringList m_restoredOff; // of the photos on the card, those out of the rotation
+    QStringList m_toCopy;
+    bool m_copyShow = false;
+    bool m_lookAtCard = true;
+    bool m_cardBusy = false;
+    bool m_restoreFailed = false;
     QHttpServer m_server;
     QTcpServer *m_tcp = nullptr;
 };

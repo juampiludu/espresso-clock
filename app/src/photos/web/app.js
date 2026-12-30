@@ -148,6 +148,8 @@ function drawPhoto() {
   for (const id of ['photo', 'confirm', 'cropper']) paint($(id), selected);
   preview($('photo-preview'), selected);
   $('rotating').setAttribute('aria-pressed', selected.rotating);
+  $('confirm-text').textContent = !state.card || state.card.state === 'none'
+    ? 'Se borra del reloj.' : 'Se borra del reloj y de la copia en la microSD.';
 }
 
 $('show').onclick = async () => {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //
 // espresso-photos serve <library> [port]       the service (default port: 80)
+//     ESPRESSO_CARD: where to keep a copy of the library (default: nowhere)
 // espresso-photos import <library> <file>...   import photos, with timings
 // espresso-photos list <library>               what the library holds
 #include "photoservice.h"
@@ -44,7 +45,7 @@ int main(int argc, char *argv[])
 
     if ((args.size() == 3 || args.size() == 4) && args[1] == QLatin1String("serve")) {
         const quint16 port = args.size() == 4 ? args[3].toUShort() : 80;
-        PhotoService service(args[2]);
+        PhotoService service(args[2], qEnvironmentVariable("ESPRESSO_CARD"));
         if (port == 0 || !service.listen(QHostAddress::Any, port)) {
             err << "could not listen on port " << port << '\n';
             return 1;

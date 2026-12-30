@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MIT
 // The slideshow's rules, the photo service over real HTTP requests, and the
 // clock's model of the library (Photos) against that service.
+#include "photobackup.h"
 #include "photos.h"
 #include "photoservice.h"
 
 #include <QBuffer>
+#include <QDir>
 #include <QHostAddress>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -16,6 +18,8 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+
+#include <unistd.h>
 
 namespace {
 const QDateTime kNoon(QDate(2026, 12, 29), QTime(12, 0), QTimeZone::UTC);
@@ -314,6 +318,196 @@ private slots:
         QCOMPARE(send("PUT", "/api/show", R"({"every":5})", own).status, 200);
     }
 
+    // ---- The copy on the microSD
+
+    QString card() const { return m_dir->filePath("card"); }
+    // Another library with the same card, as after a new installation; or the
+    // same one again, as after a reboot.
+    void start(const QString &library)
+    {
+        m_network.clearConnectionCache();
+        m_service.reset();
+        m_service = std::make_unique<PhotoService>(m_dir->filePath(library), card());
+        QVERIFY(m_service->listen(QHostAddress::LocalHost, 0));
+    }
+    QJsonObject cardState() { return state()["card"].toObject(); }
+    bool isCopied(const QString &library, const QString &id)
+    {
+        const QDir a(m_dir->filePath(library) + '/' + id), b(card() + '/' + id);
+        if (a.entryList(QDir::Files).size() != 5 || a.entryList(QDir::Files) != b.entryList(QDir::Files))
+            return false;
+        for (const QString &name : a.entryList(QDir::Files)) {
+            QFile x(a.filePath(name)), y(b.filePath(name));
+            if (!x.open(QIODevice::ReadOnly) || !y.open(QIODevice::ReadOnly) || x.readAll() != y.readAll())
+                return false;
+        }
+        return true;
+    }
+
+    void theCardFollowsTheLibrary()
+    {
+        QDir().mkpath(card());
+        start("a");
+        QTRY_COMPARE(cardState()["state"].toString(), "ok");
+        const QString red = add(Qt::darkRed, Qt::darkBlue);
+        const QString blue = add(Qt::darkBlue, Qt::darkBlue);
+        QTRY_VERIFY(isCopied("a", red) && isCopied("a", blue));
+        QTRY_COMPARE(cardState()["state"].toString(), "ok");
+        QVERIFY(cardState()["free"].toDouble() > 0);
+
+        QCOMPARE(send("PATCH", "/api/photos/" + red, R"({"crop":{"x":1,"y":0.5,"zoom":2}})").status, 200);
+        QTRY_VERIFY(isCopied("a", red)); // the new revision, and only that one
+        QCOMPARE(send("PUT", "/api/show", R"({"every":1440})").status, 200);
+        QTRY_COMPARE(Slideshow::load(card()).every, 1440);
+        QCOMPARE(send("DELETE", "/api/photos/" + red).status, 200);
+        QTRY_VERIFY(!QDir(card() + '/' + red).exists());
+        QVERIFY(isCopied("a", blue));
+        QTRY_COMPARE(cardState()["state"].toString(), "ok");
+        QCOMPARE(cardState()["restorable"].toInt(), 0);
+    }
+
+    void changesDuringACopyAreCopiedToo()
+    {
+        QDir().mkpath(card());
+        start("a");
+        const QString id = add(Qt::darkRed, Qt::darkBlue);
+        // Two changes at once: the second one lands while the first is being
+        // copied. The last one must win on the card too.
+        const auto both = [this](const QByteArray &verb, const QString &path, const QByteArray &a, const QByteArray &b) {
+            QNetworkRequest request(QUrl(QStringLiteral("http://127.0.0.1:%1%2").arg(m_service->port()).arg(path)));
+            request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+            std::unique_ptr<QNetworkReply> first(m_network.sendCustomRequest(request, verb, a));
+            std::unique_ptr<QNetworkReply> second(m_network.sendCustomRequest(request, verb, b));
+            QTRY_VERIFY(first->isFinished() && second->isFinished());
+        };
+        for (int i = 0; i < 25; ++i) {
+            both("PUT", "/api/show", R"({"every":5})", R"({"every":60})");
+            QTRY_COMPARE(cardState()["state"].toString(), "ok");
+            QCOMPARE(Slideshow::load(card()).every, state()["every"].toInt());
+            if (i % 5 > 0)
+                continue;
+            const QByteArray zoom = QByteArray::number(1 + i / 25.0);
+            both("PATCH", "/api/photos/" + id, R"({"crop":{"x":0,"y":0,"zoom":)" + zoom + "}}",
+                 R"({"crop":{"x":1,"y":0,"zoom":)" + zoom + "}}");
+            QTRY_COMPARE(cardState()["state"].toString(), "ok");
+            QVERIFY(isCopied("a", id));
+        }
+    }
+
+    void withoutACardNothingIsWritten()
+    {
+        start("a");
+        const QString id = add(Qt::darkRed, Qt::darkRed);
+        QTest::qWait(200);
+        QCOMPARE(cardState()["state"].toString(), "none");
+        QVERIFY(!QDir(card()).exists());
+
+        // It comes later, with a photo that was deleted in the meantime.
+        QDir().mkpath(card());
+        start("a");
+        QTRY_VERIFY(isCopied("a", id));
+        QTRY_COMPARE(cardState()["state"].toString(), "ok");
+        QVERIFY(QDir().rename(card(), card() + "-out"));
+        QCOMPARE(send("DELETE", "/api/photos/" + id).status, 200);
+        QTRY_COMPARE(cardState()["state"].toString(), "none");
+        QVERIFY(QDir().rename(card() + "-out", card()));
+        start("a");
+        QTRY_VERIFY(!QDir(card() + '/' + id).exists());
+        QTRY_COMPARE(cardState()["state"].toString(), "ok");
+        QCOMPARE(cardState()["restorable"].toInt(), 0);
+    }
+
+    void aNewInstallationBringsEverythingBack()
+    {
+        QDir().mkpath(card());
+        start("a");
+        const QString red = add(Qt::darkRed, Qt::darkBlue);
+        const QString blue = add(Qt::darkBlue, Qt::darkBlue);
+        QCOMPARE(send("PATCH", "/api/photos/" + red, R"({"rotating":false,"crop":{"x":1,"y":0.5,"zoom":2}})").status, 200);
+        QCOMPARE(send("PUT", "/api/show", R"({"every":60,"shuffle":false})").status, 200);
+        QTRY_VERIFY(isCopied("a", red) && isCopied("a", blue));
+        QTRY_COMPARE(Slideshow::load(card()).every, 60);
+        QTRY_COMPARE(cardState()["state"].toString(), "ok");
+        const QJsonArray before = state()["photos"].toArray();
+
+        // The library is empty, and that must not empty the card. A photo sent
+        // before anyone answers must not touch the old settings either.
+        start("b");
+        QTRY_COMPARE(cardState()["restorable"].toInt(), 2);
+        QTRY_COMPARE(cardState()["state"].toString(), "ok");
+        QVERIFY(QDir(card() + '/' + red).exists() && QDir(card() + '/' + blue).exists());
+        QCOMPARE(Slideshow::load(card()).every, 60);
+
+        QCOMPARE(send("POST", "/api/card/restore").status, 200);
+        QTRY_COMPARE(state()["photos"].toArray(), before); // also the order, the crop and the rotation
+        QTRY_COMPARE(cardState()["state"].toString(), "ok");
+        QCOMPARE(state()["every"].toInt(), 60);
+        QCOMPARE(state()["shuffle"].toBool(true), false);
+        QVERIFY(isCopied("b", red) && isCopied("b", blue));
+        QCOMPARE(cardState()["restorable"].toInt(), 0);
+        QCOMPARE(send("POST", "/api/card/restore").status, 409);
+    }
+
+    void aPhotoBeforeRestoringKeepsTheOldOnes()
+    {
+        QDir().mkpath(card());
+        start("a");
+        const QString red = add(Qt::darkRed, Qt::darkRed);
+        QCOMPARE(send("PUT", "/api/show", R"({"every":60})").status, 200);
+        QTRY_COMPARE(Slideshow::load(card()).every, 60);
+        start("b");
+        const QString blue = add(Qt::darkBlue, Qt::darkBlue);
+        QTRY_VERIFY(isCopied("b", blue));
+        QTRY_COMPARE(cardState()["restorable"].toInt(), 1);
+        QCOMPARE(Slideshow::load(card()).every, 60);
+
+        // Start again without them: they are still on the card.
+        QCOMPARE(send("POST", "/api/card/aside", {}, "http://example.com").status, 403);
+        QCOMPARE(send("POST", "/api/card/aside").status, 200);
+        QCOMPARE(cardState()["restorable"].toInt(), 0);
+        QTRY_COMPARE(Slideshow::load(card()).every, 30);
+        const QStringList old = QDir(card()).entryList({"old-*"}, QDir::Dirs);
+        QCOMPARE(old.size(), 1);
+        const QString aside = card() + '/' + old.constFirst();
+        QVERIFY(PhotoStore(aside).photo(red));
+        QCOMPARE(Slideshow::load(aside).every, 60);
+        start("b");
+        QTRY_COMPARE(cardState()["state"].toString(), "ok");
+        QCOMPARE(cardState()["restorable"].toInt(), 0);
+    }
+
+    void damagedCopiesAreNotOffered()
+    {
+        QDir().mkpath(card());
+        start("a");
+        const QString red = add(Qt::darkRed, Qt::darkRed);
+        const QString blue = add(Qt::darkBlue, Qt::darkBlue);
+        QTRY_VERIFY(isCopied("a", red) && isCopied("a", blue));
+        QVERIFY(QFile::resize(card() + '/' + red + "/screen.1.jpg", 0));
+        QTRY_COMPARE(cardState()["state"].toString(), "ok");
+        start("b");
+        QTRY_COMPARE(cardState()["restorable"].toInt(), 1);
+        start("a"); // the library still has it: the copy is made again
+        QTRY_VERIFY(isCopied("a", red));
+    }
+
+    void aCardThatCannotBeWrittenIsReported()
+    {
+        if (::geteuid() == 0)
+            QSKIP("root can write everywhere");
+        QDir().mkpath(card());
+        start("a");
+        QTRY_COMPARE(cardState()["state"].toString(), "ok");
+        QVERIFY(QFile::setPermissions(card(), QFile::ReadOwner | QFile::ExeOwner));
+        const QString id = add(Qt::darkRed, Qt::darkRed);
+        QCOMPARE(state()["photos"].toArray().size(), 1); // the clock has it all the same
+        QTRY_COMPARE(cardState()["state"].toString(), "failed");
+        QVERIFY(QFile::setPermissions(card(), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        QCOMPARE(send("PUT", "/api/show", R"({"every":5})").status, 200); // the next change tries again
+        QTRY_VERIFY(isCopied("a", id));
+        QTRY_COMPARE(cardState()["state"].toString(), "ok");
+    }
+
     // ---- The clock's side
 
     std::unique_ptr<Photos> client()
@@ -385,6 +579,28 @@ private slots:
         photos->show(b); // it is gone
         QVERIFY(failed.wait());
         QCOMPARE(photos->status(), Photos::Ready); // refused, but the service is there
+    }
+
+    void theClockSeesTheCard()
+    {
+        QDir().mkpath(card());
+        start("a");
+        const QString id = add(Qt::darkRed, Qt::darkRed);
+        QTRY_VERIFY(isCopied("a", id));
+        QTRY_COMPARE(cardState()["state"].toString(), "ok");
+        start("b");
+        qputenv("ESPRESSO_PHOTOS", QFile::encodeName(m_dir->filePath("b")));
+        qputenv("ESPRESSO_PHOTOS_URL", "http://127.0.0.1:" + QByteArray::number(m_service->port()));
+        Photos photos;
+        photos.setActive(true);
+        QTRY_COMPARE(photos.restorable(), 1);
+        QTRY_COMPARE(photos.cardState(), Photos::CardReady);
+        QVERIFY(photos.cardFree() > 0);
+        photos.restoreCard();
+        QTRY_COMPARE(photos.count(), 1);
+        QTRY_COMPARE(photos.cardState(), Photos::CardReady);
+        QCOMPARE(photos.restorable(), 0);
+        QCOMPARE(photos.restoring(), 0);
     }
 
     void theClockWaitsForTheService()

@@ -196,6 +196,16 @@ void Photos::remove(const QString &id)
     change("DELETE", QStringLiteral("/api/photos/") + id);
 }
 
+void Photos::restoreCard()
+{
+    change("POST", QStringLiteral("/api/card/restore"));
+}
+
+void Photos::setCardAside()
+{
+    change("POST", QStringLiteral("/api/card/aside"));
+}
+
 void Photos::change(const QByteArray &verb, const QString &path, const QJsonObject &body)
 {
     send(verb, path, body.isEmpty() ? QByteArray() : QJsonDocument(body).toJson(QJsonDocument::Compact), true);
@@ -239,6 +249,16 @@ void Photos::apply(const QJsonObject &state)
     const QJsonValue receiving = state[QStringLiteral("receiving")];
     m_receiving = receiving[QStringLiteral("number")].toInt();
     m_receivingOf = receiving[QStringLiteral("of")].toInt();
+
+    static const QHash<QString, CardState> cardStates{{QStringLiteral("ok"), CardReady},
+                                                      {QStringLiteral("copying"), CardCopying},
+                                                      {QStringLiteral("restoring"), CardRestoring},
+                                                      {QStringLiteral("failed"), CardFailed}};
+    const QJsonValue card = state[QStringLiteral("card")];
+    m_cardState = cardStates.value(card[QStringLiteral("state")].toString(), NoCard);
+    m_cardFree = card[QStringLiteral("free")].toDouble();
+    m_restorable = card[QStringLiteral("restorable")].toInt();
+    m_restoring = card[QStringLiteral("restoring")].toInt();
 
     const auto color = [](const QJsonValue &v) { return QColor(v.toString()); };
     QList<Row> rows;

@@ -40,6 +40,12 @@ class Photos : public QAbstractListModel
     // Uploads on their way: photo `receiving` of `receivingOf` (0: none).
     Q_PROPERTY(int receiving READ receiving NOTIFY changed)
     Q_PROPERTY(int receivingOf READ receivingOf NOTIFY changed)
+    // The copy on the microSD, in bytes free and photos: `restorable` are only
+    // on the card, `restoring` are on their way back.
+    Q_PROPERTY(CardState cardState READ cardState NOTIFY changed)
+    Q_PROPERTY(double cardFree READ cardFree NOTIFY changed)
+    Q_PROPERTY(int restorable READ restorable NOTIFY changed)
+    Q_PROPERTY(int restoring READ restoring NOTIFY changed)
     // How other devices reach the service: a port to add to the address
     // (":8080", empty for 80) and the tablet's name on the network.
     Q_PROPERTY(QString portSuffix READ portSuffix CONSTANT)
@@ -48,6 +54,8 @@ class Photos : public QAbstractListModel
 public:
     enum Status { Loading, Ready, Offline };
     Q_ENUM(Status)
+    enum CardState { NoCard, CardReady, CardCopying, CardRestoring, CardFailed };
+    Q_ENUM(CardState)
     enum Role { PhotoIdRole = Qt::UserRole + 1, NameRole, ThumbRole, RotatingRole, ShownRole };
 
     explicit Photos(QObject *parent = nullptr);
@@ -63,6 +71,10 @@ public:
     QDateTime next() const { return m_next; }
     int receiving() const { return m_receiving; }
     int receivingOf() const { return m_receivingOf; }
+    CardState cardState() const { return m_cardState; }
+    double cardFree() const { return m_cardFree; }
+    int restorable() const { return m_restorable; }
+    int restoring() const { return m_restoring; }
     QString portSuffix() const;
     QString hostName() const;
 
@@ -80,6 +92,8 @@ public:
     Q_INVOKABLE void setEvery(int minutes);
     Q_INVOKABLE void setShuffle(bool shuffle);
     Q_INVOKABLE void remove(const QString &id);
+    Q_INVOKABLE void restoreCard();  // brings back what only the card has
+    Q_INVOKABLE void setCardAside(); // or leaves it there, and starts anew
 
 signals:
     void activeChanged();
@@ -122,4 +136,8 @@ private:
     QDateTime m_next;
     int m_receiving = 0;
     int m_receivingOf = 0;
+    CardState m_cardState = NoCard;
+    double m_cardFree = 0;
+    int m_restorable = 0;
+    int m_restoring = 0;
 };

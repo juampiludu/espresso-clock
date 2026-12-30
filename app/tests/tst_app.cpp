@@ -45,7 +45,7 @@ private:
                          QFile::encodeName(m_run.path() + "/state")) == 0);
     }
     // Fills the library before the service starts, and opens "Fondos y fotos".
-    QStringList openPhotos(int count)
+    QStringList openPhotos(int count, const QString &card = {})
     {
         const QString library = m_run.filePath("photos");
         QStringList ids;
@@ -64,7 +64,7 @@ private:
             show.save(library);
         }
         const quint16 port = m_photos->port();
-        m_photos = std::make_unique<PhotoService>(library);
+        m_photos = std::make_unique<PhotoService>(library, card);
         if (!m_photos->listen(QHostAddress::LocalHost, port))
             return {};
         QMetaObject::invokeMethod(m_window, "openApp", Q_ARG(QVariant, "fotos"), Q_ARG(QVariant, "Fondos y fotos"),
@@ -412,6 +412,32 @@ private slots:
         tapItem("photosBack"); // to the grid, not out of the app
         QTRY_VERIFY(!shows("addPhotos"));
         QCOMPARE(appId(), QStringLiteral("fotos"));
+    }
+
+    void thePhotosComeBackFromTheCard()
+    {
+        // A card with the copy of another library.
+        QTemporaryDir card;
+        QStringList ids;
+        for (const QColor &color : {QColor(200, 20, 20), QColor(20, 20, 200)}) {
+            QImage image(1024, 600, QImage::Format_RGB32);
+            image.fill(color);
+            QBuffer buffer;
+            buffer.open(QIODevice::WriteOnly);
+            image.save(&buffer, "png");
+            ids.append(PhotoStore(card.path()).add(buffer.data(), "flat.png")->id);
+        }
+        openPhotos(0, card.path());
+        QTRY_VERIFY(shows("recover"));
+        QVERIFY(!shows("noPhotos"));
+        tapItem("recoverAction");
+        QTRY_VERIFY(shows("photo_" + ids[0]) && shows("photo_" + ids[1]));
+        QVERIFY(!shows("recover"));
+        const auto text = [this] {
+            const QQuickItem *item = findItem(m_window->contentItem(), "cardText");
+            return item ? item->property("text").toString() : QString();
+        };
+        QTRY_COMPARE(text(), QStringLiteral("Copia en la microSD al día"));
     }
 
     void aNewPhotoDissolvesIn()

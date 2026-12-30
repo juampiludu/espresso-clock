@@ -1,0 +1,16 @@
+[Unit]
+Description=microSD card with the copy of the photos
+# The card is optional. Nothing waits for it: it is mounted when the kernel
+# finds it (see WantedBy), and checked first.
+Requires=systemd-fsck@dev-disk-by\x2dlabel-espresso\x2dsd.service
+After=systemd-fsck@dev-disk-by\x2dlabel-espresso\x2dsd.service
+
+[Mount]
+What=/dev/disk/by-label/espresso-sd
+Where=/media/espresso
+Type=ext4
+# nofail: not part of local-fs.target, so a bad card cannot stop the boot.
+Options=noatime,nodev,nosuid,noexec,nofail,errors=remount-ro
+
+[Install]
+WantedBy=dev-disk-by\x2dlabel-espresso\x2dsd.device

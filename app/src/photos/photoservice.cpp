@@ -10,6 +10,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSaveFile>
 #include <QTcpServer>
 #include <QUrl>
 #include <QUrlQuery>
@@ -46,6 +47,12 @@ std::optional<QJsonObject> jsonBody(const QHttpServerRequest &request)
     return document.isObject() ? std::optional(document.object()) : std::nullopt;
 }
 
+// Photos that were deleted while there was no card to delete them from.
+QString deletedPath(const QString &library)
+{
+    return library + QStringLiteral("/deleted.json");
+}
+
 QHttpServerResponse resource(const char *name, const char *type)
 {
     QFile file(QStringLiteral(":/web/") + QLatin1String(name));
@@ -55,9 +62,9 @@ QHttpServerResponse resource(const char *name, const char *type)
 }
 } // namespace
 
-PhotoService::PhotoService(const QString &library, QObject *parent)
+PhotoService::PhotoService(const QString &library, const QString &card, QObject *parent)
     : QObject(parent), m_library(library), m_store(library), m_photos(m_store.photos()),
-      m_show(Slideshow::load(library))
+      m_show(Slideshow::load(library)), m_backup(library, card)
 {
     QDir().mkpath(library);
     m_worker.setMaxThreadCount(1);
@@ -74,6 +81,14 @@ PhotoService::PhotoService(const QString &library, QObject *parent)
     m_server.setConfiguration(configuration);
     addRoutes();
     reload();
+
+    QFile deleted(deletedPath(library));
+    if (deleted.open(QIODevice::ReadOnly))
+        for (const QJsonValue &id : QJsonDocument::fromJson(deleted.readAll()).array())
+            m_deleted.append(id.toString());
+    m_toCopy = ids();
+    m_copyShow = true;
+    nextCardStep();
 }
 
 PhotoService::~PhotoService()
@@ -146,8 +161,17 @@ void PhotoService::addRoutes()
                            return ready(std::move(*refused));
                        if (!has(id))
                            return ready(failure(Status::NotFound, "missing"));
-                       return changeLibrary([store = m_store, id]() mutable { return store.remove(id); });
+                       return changeLibrary([store = m_store, id]() mutable { return store.remove(id); },
+                                            [this, id] { forgetOnCard(id); });
                    });
+    m_server.route(QStringLiteral("/api/card/restore"), Method::Post, this, [this](const QHttpServerRequest &request) {
+        auto refused = refuse(request);
+        return refused ? std::move(*refused) : restoreCard();
+    });
+    m_server.route(QStringLiteral("/api/card/aside"), Method::Post, this, [this](const QHttpServerRequest &request) {
+        auto refused = refuse(request);
+        return refused ? std::move(*refused) : setCardAside();
+    });
     m_server.route(QStringLiteral("/photos/<arg>/<arg>/<arg>"), Method::Get, this,
                    [this](const QString &id, int rev, const QString &kind, const QHttpServerRequest &request) {
                        auto refused = refuse(request);
@@ -191,6 +215,7 @@ QFuture<QHttpServerResponse> PhotoService::upload(const QHttpServerRequest &requ
             if (!photo)
                 return failure(Status::UnprocessableEntity, "unreadable");
             reload();
+            copyToCard(photo->id);
             return Response(describe(*photo), Status::Created);
         });
 }
@@ -208,20 +233,24 @@ QFuture<QHttpServerResponse> PhotoService::edit(const QString &id, const QHttpSe
         if (!rotating.toBool())
             m_show.off.append(id);
         saveShow();
+        copyShowToCard();
     }
     const QJsonValue crop = (*json)[QStringLiteral("crop")];
     if (!crop.isObject())
         return ready(state());
     const PhotoRender::Crop wanted{crop[QStringLiteral("x")].toDouble(0.5), crop[QStringLiteral("y")].toDouble(0.5),
                                    crop[QStringLiteral("zoom")].toDouble(1)};
-    return changeLibrary([store = m_store, id, wanted]() mutable { return store.setCrop(id, wanted); });
+    return changeLibrary([store = m_store, id, wanted]() mutable { return store.setCrop(id, wanted); },
+                         [this, id] { copyToCard(id); });
 }
 
-QFuture<QHttpServerResponse> PhotoService::changeLibrary(const Change &change)
+QFuture<QHttpServerResponse> PhotoService::changeLibrary(const Change &change, const std::function<void()> &done)
 {
-    return QtConcurrent::run(&m_worker, change).then(this, [this](bool done) {
+    return QtConcurrent::run(&m_worker, change).then(this, [this, done](bool changed) {
         reload();
-        return done ? state() : failure(Status::InternalServerError, "write");
+        if (changed)
+            done();
+        return changed ? state() : failure(Status::InternalServerError, "write");
     });
 }
 
@@ -249,6 +278,8 @@ QHttpServerResponse PhotoService::setShow(const QHttpServerRequest &request)
     if (!current.isUndefined())
         m_show.show(current.toString(), now);
     saveShow();
+    if (!every.isUndefined() || !shuffle.isUndefined())
+        copyShowToCard();
     return state();
 }
 
@@ -261,7 +292,11 @@ QHttpServerResponse PhotoService::state() const
                      {QStringLiteral("current"), m_show.current},
                      {QStringLiteral("every"), m_show.every},
                      {QStringLiteral("shuffle"), m_show.shuffle},
-                     {QStringLiteral("max"), PhotoStore::kMaxPhotos}};
+                     {QStringLiteral("max"), PhotoStore::kMaxPhotos},
+                     {QStringLiteral("card"), QJsonObject{{QStringLiteral("state"), m_cardState},
+                                                          {QStringLiteral("free"), m_cardFree},
+                                                          {QStringLiteral("restorable"), m_restorable.size()},
+                                                          {QStringLiteral("restoring"), m_toRestore.size()}}}};
     if (const QDateTime next = m_show.next(ids()); next.isValid())
         json[QStringLiteral("next")] = next.toString(Qt::ISODate);
     if (m_receiving.of > 0)
@@ -353,4 +388,179 @@ void PhotoService::setReceiving(int number, int of)
     else
         m_receivingTimeout.stop();
     saveShow(); // tells whoever watches the library
+}
+
+// ---- The copy on the microSD -------------------------------------------------
+
+QHttpServerResponse PhotoService::restoreCard()
+{
+    if (m_restorable.isEmpty() || !m_toRestore.isEmpty())
+        return failure(Status::Conflict, "nothing");
+    const qsizetype room = PhotoStore::kMaxPhotos - m_photos.size();
+    if (room <= 0)
+        return failure(Status::InsufficientStorage, "full");
+    // Into an empty library everything comes back, also how it was shown.
+    const Slideshow saved = m_backup.show();
+    if (m_photos.isEmpty()) {
+        m_show.every = saved.every;
+        m_show.shuffle = saved.shuffle;
+    }
+    m_restoreFailed = false;
+    m_toRestore = m_restorable.first(std::min(room, m_restorable.size()));
+    m_restoredOff = saved.off;
+    setCardState(QStringLiteral("restoring"));
+    nextCardStep();
+    return state();
+}
+
+QHttpServerResponse PhotoService::setCardAside()
+{
+    if (m_restorable.isEmpty() || !m_toRestore.isEmpty())
+        return failure(Status::Conflict, "nothing");
+    // A few renames: not worth the worker.
+    if (!m_backup.setAside(m_restorable, QDateTime::currentDateTimeUtc()))
+        return failure(Status::InternalServerError, "write");
+    m_restorable.clear();
+    m_lookAtCard = true;
+    copyShowToCard();
+    return state();
+}
+
+void PhotoService::copyToCard(const QString &id)
+{
+    if (m_deleted.removeAll(id) > 0) // deleted once, and now it is back
+        saveDeleted();
+    if (!m_toCopy.contains(id))
+        m_toCopy.append(id);
+    copyShowToCard();
+}
+
+void PhotoService::copyShowToCard()
+{
+    m_copyShow = true;
+    m_restoreFailed = false;
+    nextCardStep();
+}
+
+void PhotoService::forgetOnCard(const QString &id)
+{
+    m_deleted.append(id);
+    m_toCopy.removeAll(id);
+    saveDeleted();
+    copyShowToCard();
+}
+
+// One thing at a time: starts the next one, and comes back when it is done.
+void PhotoService::nextCardStep()
+{
+    if (m_cardBusy)
+        return;
+
+    // Runs on the worker, which never touches this object: it answers with
+    // what is left to do here, or with nothing when it failed. What it copies
+    // is crossed off the list now and not at the end: if it changes again in
+    // the meantime, it has to be copied again.
+    using Finish = std::function<void()>;
+    std::function<Finish()> step;
+    std::function<void()> undo = [] {};
+    QString working = QStringLiteral("copying");
+    if (!m_deleted.isEmpty()) {
+        step = [this, backup = m_backup, ids = m_deleted]() -> Finish {
+            if (!backup.remove(ids))
+                return {};
+            return [this, ids] {
+                m_deleted.removeIf([&](const QString &id) { return ids.contains(id); });
+                saveDeleted();
+                m_lookAtCard = true;
+            };
+        };
+    } else if (!m_toRestore.isEmpty()) {
+        working = QStringLiteral("restoring");
+        step = [this, backup = m_backup, id = m_toRestore.constFirst()]() -> Finish {
+            const bool restored = backup.restore(id);
+            if (!restored && !backup.present())
+                return {};
+            return [this, id, restored] {
+                m_restoreFailed = m_restoreFailed || !restored; // and on with the others
+                m_toRestore.removeOne(id);
+                if (m_restoredOff.contains(id) && !m_show.off.contains(id))
+                    m_show.off.append(id);
+                m_copyShow = m_lookAtCard = true;
+                reload();
+            };
+        };
+    } else if (!m_toCopy.isEmpty()) {
+        const QString id = m_toCopy.takeFirst();
+        undo = [this, id] {
+            if (!m_toCopy.contains(id))
+                m_toCopy.append(id);
+        };
+        step = [this, backup = m_backup, id]() -> Finish {
+            if (!backup.update(id))
+                return {};
+            return [this] { m_lookAtCard = true; };
+        };
+    } else if (m_lookAtCard) {
+        working = m_cardState; // nothing is written
+        m_lookAtCard = false;
+        step = [this, backup = m_backup]() -> Finish {
+            if (!backup.present())
+                return {};
+            return [this, restorable = backup.restorable(), free = backup.bytesFree()] {
+                m_cardFree = free;
+                m_restorable = restorable;
+                // Deleted or uploaded again since it looked.
+                m_restorable.removeIf([this](const QString &id) { return m_deleted.contains(id) || has(id); });
+            };
+        };
+    } else if (m_copyShow && m_restorable.isEmpty()) {
+        // While something waits to be brought back, its settings wait too.
+        m_copyShow = false;
+        undo = [this] { m_copyShow = true; };
+        step = [backup = m_backup]() -> Finish {
+            if (!backup.updateShow())
+                return {};
+            return [] {};
+        };
+    } else {
+        setCardState(m_restoreFailed ? QStringLiteral("failed") : QStringLiteral("ok"));
+        return;
+    }
+
+    if (m_cardState != QLatin1String("none")) // not until it is known to be there
+        setCardState(working);
+    m_cardBusy = true;
+    QtConcurrent::run(&m_worker, step).then(this, [this, undo](const Finish &finish) {
+        m_cardBusy = false;
+        if (finish) {
+            finish();
+            if (m_cardState == QLatin1String("none"))
+                m_cardState = QStringLiteral("ok");
+            nextCardStep();
+            return;
+        }
+        undo();
+        m_toRestore.clear();
+        m_lookAtCard = true;
+        const bool present = m_backup.present();
+        if (!present)
+            m_restorable.clear();
+        setCardState(present ? QStringLiteral("failed") : QStringLiteral("none"));
+    });
+}
+
+void PhotoService::setCardState(const QString &state)
+{
+    if (m_cardState == state)
+        return;
+    m_cardState = state;
+    saveShow(); // tells whoever watches the library
+}
+
+void PhotoService::saveDeleted() const
+{
+    QSaveFile file(deletedPath(m_library));
+    if (!file.open(QIODevice::WriteOnly) || file.write(QJsonDocument(QJsonArray::fromStringList(m_deleted)).toJson()) < 0
+        || !file.commit())
+        qWarning("could not write %s", qPrintable(deletedPath(m_library)));
 }
