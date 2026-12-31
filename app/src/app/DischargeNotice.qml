@@ -4,7 +4,7 @@
 // descarga"): a pill at the top of the screen when the battery starts to
 // drain after the tablet was on a wall charger (a power cut, a loose cable).
 // The charge manager decides when; this only shows it. It goes away with
-// "Entendido", or by itself once the tablet charges again.
+// "Aceptar", or by itself once the tablet charges again.
 import QtQuick
 import EspressoClock.Ui
 import EspressoClock.System
@@ -12,15 +12,15 @@ import EspressoClock.System
 Rectangle {
     id: notice
 
-    // When the drain was noticed ("desde las 14:32").
-    property string since: ""
+    // When the drain was noticed.
+    property date since
     property bool shown: false
     // Hidden while the quick panel is open (it sits above the panel, so its
     // button wins over the panel's pull strip under it).
     property bool covered: false
 
     function raise() {
-        since = Clock.time
+        since = Clock.now
         shown = true
     }
 
@@ -70,7 +70,7 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         spacing: 2
         Text {
-            text: "Dejó de cargar"
+            text: "La tablet no está cargando"
             color: Theme.ink
             font.family: Theme.fontFamily
             font.pixelSize: Theme.textMd
@@ -79,7 +79,7 @@ Rectangle {
         Text {
             width: parent.width
             elide: Text.ElideRight
-            text: "La batería se descarga desde las " + notice.since + " · " + Battery.level + " %"
+            text: "Usa la batería desde " + Clock.labelWithArticle(notice.since, Clock.hour24) + " · Queda " + Battery.level + " %"
             color: Theme.inkSoft
             font.family: Theme.fontFamily
             font.pixelSize: 14
@@ -100,7 +100,7 @@ Rectangle {
         Text {
             id: label
             anchors.centerIn: parent
-            text: "Entendido"
+            text: "Aceptar"
             color: Theme.textOnAccent
             font.family: Theme.fontFamily
             font.pixelSize: Theme.textSm

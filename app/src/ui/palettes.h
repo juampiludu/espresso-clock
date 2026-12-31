@@ -5,6 +5,7 @@
 #include <QList>
 #include <QObject>
 #include <QString>
+#include <QVariantList>
 #include <QtQml/qqmlregistration.h>
 
 // One of the hand-tuned palettes of the design ("Sistema de color" on the
@@ -50,6 +51,8 @@ public:
 
     Q_INVOKABLE Palette pick(const QColor &suggestion) const { return pickFor(suggestion); }
     Q_INVOKABLE Palette byId(const QString &id) const;
+    // Every palette, for the settings screen.
+    Q_INVOKABLE QVariantList list() const;
 
     static const QList<Palette> &all(); // the eight hued palettes, then Grafito
     static Palette pickFor(const QColor &suggestion);

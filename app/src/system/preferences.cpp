@@ -14,6 +14,7 @@
 namespace {
 const QString kPalette = QStringLiteral("palette");
 const QString kNight = QStringLiteral("night");
+const QString kHour24 = QStringLiteral("hour24");
 const QString kAutoRotate = QStringLiteral("autoRotate");
 const QString kLockedUpsideDown = QStringLiteral("lockedUpsideDown");
 
@@ -62,6 +63,7 @@ void Preferences::load()
     if (const QString id = m_json.value(kPalette).toString(); isPalette(id))
         m_palette = id;
     m_night = m_json.value(kNight).toBool(m_night);
+    m_hour24 = m_json.value(kHour24).toBool(m_hour24);
     m_autoRotate = m_json.value(kAutoRotate).toBool(m_autoRotate);
     m_lockedUpsideDown = m_json.value(kLockedUpsideDown).toBool(m_lockedUpsideDown);
 }
@@ -99,6 +101,15 @@ void Preferences::setNight(bool night)
     emit nightChanged();
 }
 
+void Preferences::setHour24(bool hour24)
+{
+    if (hour24 == m_hour24)
+        return;
+    m_hour24 = hour24;
+    store(kHour24, hour24);
+    emit hour24Changed();
+}
+
 void Preferences::setAutoRotate(bool on)
 {
     if (on == m_autoRotate)
@@ -106,6 +117,12 @@ void Preferences::setAutoRotate(bool on)
     m_autoRotate = on;
     store(kAutoRotate, on);
     emit autoRotateChanged();
+}
+
+void Preferences::toggleAutoRotate(bool upsideDownNow)
+{
+    setLockedUpsideDown(upsideDownNow);
+    setAutoRotate(!m_autoRotate);
 }
 
 void Preferences::setLockedUpsideDown(bool upsideDown)

@@ -2,12 +2,14 @@
 //
 // The power dialogs, as in the canvas page "Energía" (4.5b, step 5). Each
 // mode asks in its own dialog: no card around it, the content floats over a
-// still, blurred and dimmed picture of the quick panel (FrozenBlur).
+// still, blurred and dimmed picture of the screen (FrozenBlur).
 //   apagar, reiniciar          one confirmation each;
-//   avanzado                   a list: app, recovery, download, each leading
-//                              to its own confirmation.
-// Tapping outside the content, or Cancelar, closes it. `confirmed(mode)`
-// tells the panel what to do; the dialog only asks.
+//   menu                       a list, from a long press on the power button:
+//                              apagar, reiniciar, avanzado;
+//   avanzado                   a list: app, recovery, download.
+// Each row of a list leads to its own dialog. Tapping outside the content, or
+// Cancelar, closes it. `confirmed(mode)` tells Main what to do; the dialog only
+// asks.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -16,9 +18,9 @@ import EspressoClock.Ui
 Item {
     id: dialog
 
-    // What the blur shows (the quick panel's sheet). Not a parent of this.
+    // What the blur shows. Not a parent of this.
     required property Item backdropSource
-    // "" (closed), apagar, reiniciar, avanzado, app, recovery or download.
+    // "" (closed), apagar, reiniciar, menu, avanzado, app, recovery or download.
     property string mode: ""
     readonly property bool shown: mode !== ""
 
@@ -39,15 +41,27 @@ Item {
 
     readonly property var confirmations: ({
         apagar: { icon: "power", title: "¿Apagar la tablet?", danger: true, verb: "Apagar",
-                  body: "Si está enchufada, se queda cargando con la pantalla apagada." },
+                  body: "Si está enchufada, sigue cargando." },
         reiniciar: { icon: "restart", title: "¿Reiniciar la tablet?", verb: "Reiniciar",
-                     body: "Tarda alrededor de un minuto. El reloj vuelve solo." },
+                     body: "Tarda cerca de un minuto y el reloj vuelve solo." },
         app: { icon: "clock", title: "¿Reiniciar el reloj?", verb: "Reiniciar",
-               body: "Solo se reinicia la app: la tablet sigue encendida. Tarda unos segundos." },
-        recovery: { icon: "wrench", title: "¿Reiniciar en modo recovery?", verb: "Reiniciar",
-                    body: "Arranca TWRP, para mantenimiento. Para volver, elegí Reboot y después System." },
-        download: { icon: "download", title: "¿Reiniciar en modo download?", verb: "Reiniciar",
-                    body: "Para flashear desde la PC con Heimdall. Para salir, mantené Encendido y Vol− unos segundos." }
+               body: "La tablet sigue encendida. Tarda unos segundos." },
+        recovery: { icon: "wrench", title: "¿Abrir el modo de recuperación?", verb: "Reiniciar",
+                    body: "Es para reparar la tablet. Para volver al reloj, tocá Reboot y después System." },
+        download: { icon: "download", title: "¿Abrir el modo de descarga?", verb: "Reiniciar",
+                    body: "Es para instalar el sistema desde una computadora. Para salir, mantené apretados Encendido y Bajar volumen." }
+    })
+    readonly property var lists: ({
+        menu: [
+            { mode: "apagar", icon: "power", title: "Apagar", subtitle: "Si está enchufada, sigue cargando", danger: true },
+            { mode: "reiniciar", icon: "restart", title: "Reiniciar", subtitle: "Tarda cerca de un minuto" },
+            { mode: "avanzado", icon: "more", title: "Más opciones de reinicio", subtitle: "Reloj, recuperación y descarga" }
+        ],
+        avanzado: [
+            { mode: "app", icon: "clock", title: "Reiniciar el reloj", subtitle: "La tablet sigue encendida" },
+            { mode: "recovery", icon: "wrench", title: "Modo de recuperación", subtitle: "Para reparar la tablet" },
+            { mode: "download", icon: "download", title: "Modo de descarga", subtitle: "Para instalar el sistema desde una computadora" }
+        ]
     })
     readonly property var current: confirmations[drawn] ?? null
 
@@ -153,26 +167,23 @@ Item {
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
                 bottomPadding: 6
-                text: "Reinicio avanzado"
+                text: dialog.drawn === "menu" ? "Apagar o reiniciar" : "Más opciones de reinicio"
                 color: Theme.ink
                 font.family: Theme.fontFamily
                 font.pixelSize: 22
                 font.weight: Font.DemiBold
             }
             Repeater {
-                model: [
-                    { mode: "app", icon: "clock", title: "Reiniciar el reloj", subtitle: "Solo la app, unos segundos" },
-                    { mode: "recovery", icon: "wrench", title: "Modo recovery", subtitle: "TWRP, para mantenimiento" },
-                    { mode: "download", icon: "download", title: "Modo download", subtitle: "Para flashear desde la PC" }
-                ]
+                model: dialog.lists[dialog.drawn] ?? []
                 InfoPill {
                     required property var modelData
-                    objectName: "advanced_" + modelData.mode
+                    objectName: "option_" + modelData.mode
                     width: list.width
                     icon: modelData.icon
                     title: modelData.title
                     subtitle: modelData.subtitle
                     deepCircle: true
+                    alarm: modelData.danger ?? false
                     chevron: true
                     onClicked: dialog.show(modelData.mode)
                 }

@@ -6,7 +6,7 @@
 #include <QTimer>
 #include <QtQml/qqmlregistration.h>
 
-// Health numbers for the "Sistema" screen: CPU temperature, memory, storage,
+// Health numbers for the Ajustes tab and "Acerca de la tablet": CPU temperature, memory, storage,
 // uptime and kernel version.
 //
 // It only polls while someone looks: QML sets `active` when the screen is
@@ -23,7 +23,13 @@ class SystemInfo : public QObject
     Q_PROPERTY(double storageUsedGb READ storageUsedGb NOTIFY changed)
     Q_PROPERTY(double storageTotalGb READ storageTotalGb NOTIFY changed)
     Q_PROPERTY(QString uptime READ uptime NOTIFY changed)
+    // The same numbers, written out: "52 °C · Normal", "140 MB de 987 MB",
+    // "1,2 GB de 4 GB".
+    Q_PROPERTY(QString temperatureLabel READ temperatureLabel NOTIFY changed)
+    Q_PROPERTY(QString memoryLabel READ memoryLabel NOTIFY changed)
+    Q_PROPERTY(QString storageLabel READ storageLabel NOTIFY changed)
     Q_PROPERTY(QString kernel READ kernel CONSTANT)
+    Q_PROPERTY(QString os READ os CONSTANT) // "Nura v26.12"
 
 public:
     struct Memory {
@@ -41,11 +47,17 @@ public:
     double storageUsedGb() const { return m_storageUsedGb; }
     double storageTotalGb() const { return m_storageTotalGb; }
     QString uptime() const { return formatUptime(m_uptimeSeconds); }
+    QString temperatureLabel() const { return formatTemperature(m_cpuTemperature); }
+    QString memoryLabel() const;
+    QString storageLabel() const;
     QString kernel() const { return m_kernel; }
+    QString os() const { return m_os; }
 
     // Pure helpers, unit tested.
     static Memory parseMeminfo(const QByteArray &text);
-    static QString formatUptime(qint64 seconds);
+    static QString formatUptime(qint64 seconds);  // "3 días y 4 h"
+    static QString formatTemperature(int celsius); // the CPU's; "—" if unknown
+    static QString formatGb(double gb);            // "1,2 GB", "4 GB"
 
 signals:
     void activeChanged();
@@ -61,4 +73,5 @@ private:
     double m_storageTotalGb = 0;
     qint64 m_uptimeSeconds = 0;
     QString m_kernel;
+    QString m_os;
 };

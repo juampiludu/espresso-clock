@@ -80,7 +80,7 @@ Item {
                                 font.weight: Font.DemiBold
                             }
                             Text {
-                                text: "· actualizado " + Qt.formatTime(Weather.updated, "HH:mm")
+                                text: "· Actualizado " + Clock.label(Weather.updated, Clock.hour24)
                                 color: Theme.inkSoft
                                 font.family: Theme.fontFamily
                                 font.pixelSize: 14
@@ -319,8 +319,8 @@ Item {
                           note: Weather.windFrom },
                         { label: "Índice UV", icon: "sun", value: String(Weather.uvIndex),
                           note: Weather.uvLabel + " al mediodía" },
-                        { label: "Sol", icon: "sunrise", value: Weather.sunrise,
-                          note: "Se pone a las " + Weather.sunset },
+                        { label: "Amanecer", icon: "sunrise", value: Weather.sunrise,
+                          note: "Atardecer " + Weather.sunset },
                         { label: "Lluvia", icon: "umbrella", value: Weather.rain,
                           note: "Próximas 24 h" },
                         { label: "Presión", icon: "gauge", value: Weather.pressure + " hPa",

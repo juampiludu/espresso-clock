@@ -153,7 +153,7 @@ Item {
             Label {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: screen.view !== "agregar" && Photos.count > 0
-                text: Photos.count + (Photos.count === 1 ? " foto · " : " fotos · ") + Photos.rotating + " en rotación"
+                text: Photos.count + (Photos.count === 1 ? " foto · " : " fotos · ") + Photos.rotating + " en la presentación"
                 color: Theme.inkSoft
                 font.weight: Font.Normal
             }
@@ -245,7 +245,7 @@ Item {
                     }
                     Label {
                         topPadding: 4
-                        text: "Cambiar cada"
+                        text: "Cambiar la foto cada"
                         color: Theme.inkSoft
                         font.pixelSize: Theme.textXs
                     }
@@ -258,7 +258,7 @@ Item {
                                 { minutes: 30, label: "30 min" },
                                 { minutes: 60, label: "1 hora" },
                                 { minutes: 1440, label: "1 día" },
-                                { minutes: 0, label: "Fija" }
+                                { minutes: 0, label: "Nunca" }
                             ]
                             PillButton {
                                 required property var modelData
@@ -280,7 +280,7 @@ Item {
                         objectName: "shuffle"
                         width: parent.width
                         height: 44
-                        Label { anchors.verticalCenter: parent.verticalCenter; text: "Orden al azar" }
+                        Label { anchors.verticalCenter: parent.verticalCenter; text: "Orden aleatorio" }
                         Toggle {
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
@@ -400,7 +400,7 @@ Item {
                 radius: 30
 
                 function gigabytes(bytes) {
-                    return bytes < 1e9 ? "Menos de 1 GB libre" : Math.floor(bytes / 1e9) + " GB libres"
+                    return bytes < 1e9 ? "menos de 1 GB libre" : Math.floor(bytes / 1e9) + " GB libres"
                 }
 
                 Rectangle {
@@ -425,14 +425,14 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     text: {
                         if (Photos.cardState === Photos.CardRestoring)
-                            return "Recuperando fotos de la microSD…"
+                            return "Restaurando tus fotos…"
                         if (card.offers)
-                            return "La microSD tiene " + Photos.restorable + (Photos.restorable === 1 ? " foto más" : " fotos más")
+                            return "Hay " + Photos.restorable + (Photos.restorable === 1 ? " foto más" : " fotos más") + " en la tarjeta de memoria"
                         switch (Photos.cardState) {
-                        case Photos.CardReady: return "Copia en la microSD al día"
-                        case Photos.CardCopying: return "Copiando a la microSD…"
-                        case Photos.CardFailed: return "No se pudo copiar a la microSD"
-                        default: return "Sin copia: no hay microSD"
+                        case Photos.CardReady: return "Copia de seguridad al día"
+                        case Photos.CardCopying: return "Haciendo la copia de seguridad…"
+                        case Photos.CardFailed: return "No se pudo hacer la copia de seguridad"
+                        default: return "Sin copia de seguridad: no hay tarjeta de memoria"
                         }
                     }
                 }
@@ -443,7 +443,7 @@ Item {
                     visible: !card.offers && Photos.cardState !== Photos.NoCard
                     text: Photos.cardState === Photos.CardRestoring
                           ? (Photos.restoring === 1 ? "Falta 1" : "Faltan " + Photos.restoring)
-                          : card.gigabytes(Photos.cardFree)
+                          : "Tarjeta de memoria · " + card.gigabytes(Photos.cardFree)
                     color: Theme.inkSoft
                     font.pixelSize: 14
                     font.weight: Font.Normal
@@ -459,7 +459,7 @@ Item {
                         height: 44
                         padding: 18
                         fontSize: 14
-                        label: "Dejarlas ahí"
+                        label: "No restaurar"
                         onClicked: Photos.setCardAside()
                     }
                     PillButton {
@@ -467,7 +467,7 @@ Item {
                         height: 44
                         padding: 18
                         fontSize: 14
-                        label: "Recuperar"
+                        label: "Restaurar"
                         color: Theme.accent
                         ink: Theme.textOnAccent
                         onClicked: Photos.restoreCard()
@@ -484,11 +484,11 @@ Item {
             anchors.verticalCenterOffset: 40
             visible: screen.view !== "agregar" && Photos.count === 0 && Photos.status === Photos.Ready && Photos.restorable > 0
             icon: "sdcard"
-            title: busy ? "Recuperando tus fotos…" : "Hay una copia de tus fotos en la microSD"
-            body: Photos.restorable + (Photos.restorable === 1 ? " foto, con su encuadre y la rotación."
-                                                               : " fotos, con sus encuadres y la rotación.")
-            other: busy ? "" : "Empezar de cero"
-            action: busy ? "" : "Recuperar todo"
+            title: busy ? "Restaurando tus fotos…" : "Encontramos una copia de tus fotos"
+            body: "Hay " + Photos.restorable + (Photos.restorable === 1 ? " foto guardada" : " fotos guardadas")
+                  + " en la tarjeta de memoria."
+            other: busy ? "" : "No restaurar"
+            action: busy ? "" : "Restaurar"
             onOtherClicked: Photos.setCardAside()
             onClicked: Photos.restoreCard()
         }
@@ -501,8 +501,8 @@ Item {
                      && !(Photos.status === Photos.Ready && Photos.restorable > 0)
             icon: Photos.status === Photos.Offline ? "alert" : "image"
             title: Photos.status === Photos.Offline ? "No se pueden ver las fotos" : "Todavía no hay fotos"
-            body: Photos.status === Photos.Offline ? "El servicio de fotos no responde. Si no vuelve solo, reiniciá la tablet."
-                                                   : "Podés subirlas desde tu celular o la compu."
+            body: Photos.status === Photos.Offline ? "Si el problema sigue, reiniciá la tablet."
+                                                   : "Agregalas desde un celular o una computadora."
             action: Photos.status === Photos.Offline ? "" : "Agregar fotos"
             onClicked: screen.view = "agregar"
         }

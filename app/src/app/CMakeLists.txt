@@ -15,12 +15,18 @@ qt_add_qml_module(espresso_app
         pages/WeatherPage.qml
         pages/CalendarPage.qml
         pages/calendar.mjs
-        pages/AppsPage.qml
-        pages/SystemScreen.qml
+        pages/SettingsTab.qml
+        pages/SettingsScreen.qml
+        pages/SettingsWifi.qml
+        pages/SettingsDisplay.qml
+        pages/SettingsColors.qml
+        pages/SettingsBattery.qml
+        pages/SettingsTime.qml
+        pages/SettingsWeather.qml
+        pages/SettingsAbout.qml
         pages/PhotosScreen.qml
         pages/PhotosAdd.qml
         pages/PhotoDetail.qml
-        pages/PlaceholderPage.qml
 )
 
 # The static QML modules' "plugin" targets register their types when linked.
@@ -37,5 +43,6 @@ qt_add_executable(espresso-clock
     signalwatcher.h signalwatcher.cpp
 )
 target_link_libraries(espresso-clock PRIVATE espresso_app espresso_appplugin)
+target_compile_definitions(espresso-clock PRIVATE ESPRESSO_VERSION="${PROJECT_VERSION}")
 
 install(TARGETS espresso-clock RUNTIME DESTINATION bin)

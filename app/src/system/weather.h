@@ -40,6 +40,9 @@ class Weather : public QObject
     QML_ELEMENT
     QML_SINGLETON
     Q_PROPERTY(QString place READ place CONSTANT)
+    Q_PROPERTY(QString region READ region CONSTANT) // "Córdoba, Argentina"; may be empty
+    // The format of the hours; Main binds it to Preferences.hour24.
+    Q_PROPERTY(bool hour24 READ hour24 WRITE setHour24 NOTIFY hour24Changed)
     Q_PROPERTY(bool online READ online WRITE setOnline NOTIFY onlineChanged)
     Q_PROPERTY(bool available READ available NOTIFY changed)
     Q_PROPERTY(int temperature READ temperature NOTIFY changed)
@@ -81,6 +84,9 @@ public:
     ~Weather() override;
 
     QString place() const { return m_place; }
+    QString region() const;
+    bool hour24() const { return m_hour24; }
+    void setHour24(bool hour24);
     bool online() const { return m_online; }
     void setOnline(bool online);
 
@@ -112,15 +118,16 @@ public:
     // "Actualizar clima": fetch now (or re-read the cache when fetching is off).
     Q_INVOKABLE void refresh();
 
+    Q_INVOKABLE static QString ageLabel(qint64 seconds); // "hace 5 min"
+
     // Pure helpers, unit tested.
     static QVariantMap buildView(const OpenMeteo::Forecast &forecast, const QDateTime &fetchedAt,
-                                 const QDateTime &now);
+                                 const QDateTime &now, bool hour24 = true);
     static Condition describe(int wmoCode, bool isDay);
     static QString dayLabel(const QDate &date, const QDate &today);
     static QString windLabel(double degrees, double speed); // "Del noreste"
     static QString uvLevel(double index);                   // WHO scale
     static QString trendLabel(std::optional<double> change3h);
-    static QString ageLabel(qint64 seconds);
     static QString formatRain(double mm);
     static QString staleLabel(bool online, const QString &age);
 
@@ -128,6 +135,7 @@ signals:
     void changed();
     void refreshed(bool ok); // a fetch ended, asked for or not
     void onlineChanged();
+    void hour24Changed();
 
 private:
     QVariant value(const char *key) const { return m_view.value(QLatin1StringView(key)); }
@@ -139,6 +147,7 @@ private:
     QString m_path;
     QDateTime m_fixedNow;
     bool m_online = true;
+    bool m_hour24 = true;
     OpenMeteo::Forecast m_forecast;
     QDateTime m_fetchedAt;
     QVariantMap m_view;

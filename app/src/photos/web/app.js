@@ -77,7 +77,7 @@ function apply(next) {
     button.setAttribute('aria-pressed', Number(button.dataset.every) === state.every);
 
   const rotating = state.photos.filter((p) => p.rotating).length;
-  $('summary').textContent = `${state.photos.length} ${state.photos.length === 1 ? 'foto' : 'fotos'} · ${rotating} en rotación`;
+  $('summary').textContent = `${state.photos.length} ${state.photos.length === 1 ? 'foto' : 'fotos'} · ${rotating} en la presentación`;
   $('grid').replaceChildren(...state.photos.map(tile));
 
   if (selected) {
@@ -92,7 +92,7 @@ function tile(photo) {
   button.type = 'button';
   button.classList.toggle('off', !photo.rotating);
   button.classList.toggle('current', photo.id === state.current);
-  button.setAttribute('aria-label', photo.name + (photo.rotating ? ', en rotación' : ', fuera de rotación'));
+  button.setAttribute('aria-label', photo.name + (photo.rotating ? ', en la presentación' : ', fuera de la presentación'));
   const image = new Image();
   image.loading = 'lazy';
   image.alt = '';
@@ -149,7 +149,7 @@ function drawPhoto() {
   preview($('photo-preview'), selected);
   $('rotating').setAttribute('aria-pressed', selected.rotating);
   $('confirm-text').textContent = !state.card || state.card.state === 'none'
-    ? 'Se borra del reloj.' : 'Se borra del reloj y de la copia en la microSD.';
+    ? 'Se borra del reloj.' : 'Se borra del reloj y de la tarjeta de memoria.';
 }
 
 $('show').onclick = async () => {

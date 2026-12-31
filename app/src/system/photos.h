@@ -37,6 +37,8 @@ class Photos : public QAbstractListModel
     Q_PROPERTY(int every READ every NOTIFY changed)       // minutes, 0: fixed
     Q_PROPERTY(bool shuffle READ shuffle NOTIFY changed)
     Q_PROPERTY(QDateTime next READ next NOTIFY changed)   // invalid: it does not change
+    // "24 fotos · Cambia cada 30 min", for whoever leads to the photos.
+    Q_PROPERTY(QString summary READ summary NOTIFY changed)
     // Uploads on their way: photo `receiving` of `receivingOf` (0: none).
     Q_PROPERTY(int receiving READ receiving NOTIFY changed)
     Q_PROPERTY(int receivingOf READ receivingOf NOTIFY changed)
@@ -69,6 +71,7 @@ public:
     int every() const { return m_every; }
     bool shuffle() const { return m_shuffle; }
     QDateTime next() const { return m_next; }
+    QString summary() const;
     int receiving() const { return m_receiving; }
     int receivingOf() const { return m_receivingOf; }
     CardState cardState() const { return m_cardState; }
@@ -95,6 +98,9 @@ public:
     Q_INVOKABLE void remove(const QString &id);
     Q_INVOKABLE void restoreCard();  // brings back what only the card has
     Q_INVOKABLE void setCardAside(); // or leaves it there, and starts anew
+
+    // Pure helper, unit tested.
+    static QString summaryFor(int count, int rotating, int every);
 
 signals:
     void activeChanged();

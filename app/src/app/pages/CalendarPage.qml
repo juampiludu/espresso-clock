@@ -100,7 +100,7 @@ Item {
                         font.weight: Font.DemiBold
                     }
                     Text {
-                        text: "Semana " + Cal.isoWeek(page.today) + " del año"
+                        text: "Semana " + Cal.isoWeek(page.today)
                         color: Theme.inkSoft
                         font.family: Theme.fontFamily
                         font.pixelSize: 14

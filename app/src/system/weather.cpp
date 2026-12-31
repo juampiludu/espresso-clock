@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "weather.h"
 
+#include "timeformat.h"
 #include "weatherfetcher.h"
 
 #include <QFile>
@@ -82,6 +83,21 @@ void Weather::setOnline(bool online)
 
 }
 
+QString Weather::region() const
+{
+    // Only the default place's is known; the city search (4.8) brings the rest.
+    return m_place == QLatin1String("Mendiolaza") ? QStringLiteral("Córdoba, Argentina") : QString();
+}
+
+void Weather::setHour24(bool hour24)
+{
+    if (hour24 == m_hour24)
+        return;
+    m_hour24 = hour24;
+    emit hour24Changed();
+    updateView();
+}
+
 void Weather::refresh()
 {
     if (m_fetcher) {
@@ -113,7 +129,7 @@ void Weather::loadCache()
 
 void Weather::updateView()
 {
-    QVariantMap next = buildView(m_forecast, m_fetchedAt, now());
+    QVariantMap next = buildView(m_forecast, m_fetchedAt, now(), m_hour24);
     if (next == m_view)
         return; // nothing visible changed: no signal, no redraw
     m_view = std::move(next);
@@ -121,7 +137,7 @@ void Weather::updateView()
 }
 
 QVariantMap Weather::buildView(const OpenMeteo::Forecast &f, const QDateTime &fetchedAt,
-                               const QDateTime &now)
+                               const QDateTime &now, bool hour24)
 {
     using namespace OpenMeteo;
     QVariantMap v;
@@ -149,8 +165,8 @@ QVariantMap Weather::buildView(const OpenMeteo::Forecast &f, const QDateTime &fe
     v.insert(QStringLiteral("windFrom"), windLabel(c.windDirection, c.windSpeed));
     v.insert(QStringLiteral("uvIndex"), qRound(day.uvMax));
     v.insert(QStringLiteral("uvLabel"), uvLevel(day.uvMax));
-    v.insert(QStringLiteral("sunrise"), day.sunrise.toString(QStringLiteral("HH:mm")));
-    v.insert(QStringLiteral("sunset"), day.sunset.toString(QStringLiteral("HH:mm")));
+    v.insert(QStringLiteral("sunrise"), TimeFormat::clock(day.sunrise.time(), hour24));
+    v.insert(QStringLiteral("sunset"), TimeFormat::clock(day.sunset.time(), hour24));
     v.insert(QStringLiteral("rain"), formatRain(rainNext24h(f, now)));
     v.insert(QStringLiteral("pressure"), qRound(c.pressure));
     v.insert(QStringLiteral("pressureTrend"), trendLabel(pressureChange3h(f, now)));
@@ -171,7 +187,7 @@ QVariantMap Weather::buildView(const OpenMeteo::Forecast &f, const QDateTime &fe
     QVariantList hours;
     for (const Hour &h : hoursAfter(f, now, kHourlySlots)) {
         hours.append(QVariantMap{
-            {QStringLiteral("label"), h.time.toString(QStringLiteral("HH"))},
+            {QStringLiteral("label"), TimeFormat::hour(h.time.time(), hour24)},
             {QStringLiteral("icon"), describe(h.code, h.isDay).icon},
             {QStringLiteral("temperature"), qRound(h.temperature)},
             {QStringLiteral("rainChance"), h.rainChance},

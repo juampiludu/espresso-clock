@@ -27,3 +27,11 @@ Palette Palettes::byId(const QString &id) const
             return palette;
     return all().constLast();
 }
+
+QVariantList Palettes::list() const
+{
+    QVariantList list;
+    for (const Palette &palette : all())
+        list.append(QVariant::fromValue(palette));
+    return list;
+}

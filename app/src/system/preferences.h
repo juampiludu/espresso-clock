@@ -36,6 +36,7 @@ class Preferences : public QObject
     // A palette id, or empty for "Automático" (the photo decides).
     Q_PROPERTY(QString palette READ palette WRITE setPalette NOTIFY paletteChanged)
     Q_PROPERTY(bool night READ night WRITE setNight NOTIFY nightChanged)
+    Q_PROPERTY(bool hour24 READ hour24 WRITE setHour24 NOTIFY hour24Changed)
     Q_PROPERTY(bool autoRotate READ autoRotate WRITE setAutoRotate NOTIFY autoRotateChanged)
     // Which way up the screen was when the rotation was locked.
     Q_PROPERTY(bool lockedUpsideDown READ lockedUpsideDown WRITE setLockedUpsideDown NOTIFY lockedUpsideDownChanged)
@@ -50,14 +51,21 @@ public:
     void setPalette(const QString &id);
     bool night() const { return m_night; }
     void setNight(bool night);
+    bool hour24() const { return m_hour24; }
+    void setHour24(bool hour24);
     bool autoRotate() const { return m_autoRotate; }
     void setAutoRotate(bool on);
     bool lockedUpsideDown() const { return m_lockedUpsideDown; }
     void setLockedUpsideDown(bool upsideDown);
 
+    // Turns the rotation lock on or off. A lock keeps the screen as it is now,
+    // also after a restart.
+    Q_INVOKABLE void toggleAutoRotate(bool upsideDownNow);
+
 signals:
     void paletteChanged();
     void nightChanged();
+    void hour24Changed();
     void autoRotateChanged();
     void lockedUpsideDownChanged();
 
@@ -71,6 +79,7 @@ private:
     QTimer m_saveTimer;
     QString m_palette;
     bool m_night = false;
+    bool m_hour24 = true;
     bool m_autoRotate = true;
     bool m_lockedUpsideDown = false;
 };

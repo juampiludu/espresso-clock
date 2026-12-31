@@ -130,7 +130,7 @@ Rectangle {
                     spacing: 14
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: "En rotación"
+                        text: "En la presentación"
                         color: Theme.white
                         font.family: Theme.fontFamily
                         font.pixelSize: Theme.textMd
@@ -208,7 +208,7 @@ Rectangle {
                 anchors.horizontalCenter: parent.horizontalCenter
                 topPadding: 10
                 bottomPadding: 22
-                text: Photos.cardState === Photos.NoCard ? "Se borra del reloj." : "Se borra del reloj y de la copia en la microSD."
+                text: Photos.cardState === Photos.NoCard ? "Se borra del reloj." : "Se borra del reloj y de la tarjeta de memoria."
                 color: Theme.alpha(Theme.white, 0.78)
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.textSm

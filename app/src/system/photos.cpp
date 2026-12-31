@@ -283,3 +283,21 @@ void Photos::apply(const QJsonObject &state)
     setRows(rows);
     emit changed();
 }
+
+QString Photos::summary() const
+{
+    return m_status == Ready ? summaryFor(count(), rotating(), m_every)
+        : m_status == Offline ? QStringLiteral("No disponible") : QString();
+}
+
+QString Photos::summaryFor(int count, int rotating, int every)
+{
+    if (count == 0)
+        return QStringLiteral("Todavía no hay fotos");
+    const QString photos = count == 1 ? QStringLiteral("1 foto") : QStringLiteral("%1 fotos").arg(count);
+    if (every == 0 || rotating < 2)
+        return photos + QStringLiteral(" · No cambia sola");
+    const QString period = every == 1440 ? QStringLiteral("día")
+        : every == 60 ? QStringLiteral("hora") : QStringLiteral("%1 min").arg(every);
+    return photos + QStringLiteral(" · Cambia cada ") + period;
+}

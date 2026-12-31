@@ -14,6 +14,7 @@ int main(int argc, char *argv[])
     // through KMS/GBM), xcb or wayland in a window on the PC.
     QGuiApplication app(argc, argv);
     QGuiApplication::setApplicationName(QStringLiteral("espresso-clock"));
+    QGuiApplication::setApplicationVersion(QStringLiteral(ESPRESSO_VERSION));
 
     // systemd stops services with SIGTERM. Turn it into a normal event-loop
     // exit, so Qt tears down cleanly and the unit ends with status 0 (eglfs's
@@ -29,11 +30,12 @@ int main(int argc, char *argv[])
     //   ESPRESSO_PAGE=<n>      start on page n
     //   ESPRESSO_NIGHT=0|1     night mode for this run, not saved (Preferences)
     //   ESPRESSO_PANEL=1       start with the quick panel open
-    //   ESPRESSO_APP=<id>      start with an app open: sistema, or fotos and one
-    //                          of its views (fotos:foto, borrar, agregar)
+    //   ESPRESSO_APP=<id>      start with an app open, on one of its views:
+    //                          ajustes[:wifi, pantalla, colores, bateria, hora,
+    //                          clima, acerca] or fotos[:foto, borrar, agregar]
     //   ESPRESSO_NOTICE=1      start with the discharge notice shown
     //   ESPRESSO_DIALOG=<mode> start with a power dialog open (apagar, reiniciar,
-    //                          avanzado, app, recovery, download)
+    //                          menu, avanzado, app, recovery, download)
     //   ESPRESSO_SEED=#rrggbb  pretend the photo suggests this color (Wallpaper)
     engine.setInitialProperties({
         {QStringLiteral("initialPage"), qEnvironmentVariableIntValue("ESPRESSO_PAGE")},

@@ -7,6 +7,7 @@ qt_add_qml_module(espresso_system
     VERSION 1.0
     SOURCES
         clock.h clock.cpp
+        timeformat.h
         battery.h battery.cpp
         weather.h weather.cpp
         openmeteo.h openmeteo.cpp
@@ -16,6 +17,7 @@ qt_add_qml_module(espresso_system
         backlight.h backlight.cpp
         orientation.h orientation.cpp
         power.h power.cpp
+        powerbutton.h powerbutton.cpp
         preferences.h preferences.cpp
         network.h network.cpp
         systeminfo.h systeminfo.cpp

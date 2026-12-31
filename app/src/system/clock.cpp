@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: MIT
 #include "clock.h"
 
+#include "timeformat.h"
+
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
+#include <QDBusVariant>
 #include <QLocale>
 #include <QtGlobal>
 
@@ -28,6 +35,7 @@ void Clock::tick()
 {
     m_now = QDateTime::currentDateTime();
     emit minuteChanged();
+    emit timeChanged();
     // Re-aim at the next boundary every time: no drift, and it recovers on its
     // own when NTP or the user changes the clock.
     m_timer.start(msUntilNextMinute(m_now.time()) + kTickSlackMs);
@@ -35,7 +43,67 @@ void Clock::tick()
 
 QString Clock::time() const
 {
-    return m_now.toString(QStringLiteral("HH:mm"));
+    return TimeFormat::clock(m_now.time(), m_hour24);
+}
+
+void Clock::setHour24(bool hour24)
+{
+    if (hour24 == m_hour24)
+        return;
+    m_hour24 = hour24;
+    emit timeChanged();
+}
+
+QString Clock::label(const QDateTime &when, bool hour24)
+{
+    return when.isValid() ? TimeFormat::label(when.toLocalTime().time(), hour24) : QString();
+}
+
+QString Clock::labelWithArticle(const QDateTime &when, bool hour24)
+{
+    return when.isValid() ? TimeFormat::withArticle(when.toLocalTime().time(), hour24) : QString();
+}
+
+QString Clock::zone() const
+{
+    return formatZone(QTimeZone::systemTimeZone(), m_now);
+}
+
+QString Clock::formatZone(const QTimeZone &zone, const QDateTime &at)
+{
+    // The country in Spanish; if Qt does not know it, the zone's city.
+    QString name;
+    for (const QLocale &locale : QLocale::matchingLocales(QLocale::Spanish, QLocale::AnyScript, zone.territory()))
+        if (zone.territory() != QLocale::AnyTerritory && locale.territory() == zone.territory())
+            name = locale.nativeTerritoryName();
+    if (name.isEmpty())
+        name = QString::fromUtf8(zone.id()).section(u'/', -1).replace(u'_', u' ');
+    const int minutes = zone.offsetFromUtc(at) / 60;
+    QString offset = QStringLiteral("GMT");
+    if (minutes != 0)
+        offset += (minutes < 0 ? QChar(0x2212) : QChar(u'+')) + QString::number(qAbs(minutes) / 60);
+    if (minutes % 60 != 0)
+        offset += QStringLiteral(":%1").arg(qAbs(minutes) % 60, 2, 10, QLatin1Char('0'));
+    return QStringLiteral("%1 (%2)").arg(name, offset);
+}
+
+void Clock::checkAutomatic()
+{
+    QDBusMessage call = QDBusMessage::createMethodCall(
+        QStringLiteral("org.freedesktop.timedate1"), QStringLiteral("/org/freedesktop/timedate1"),
+        QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Get"));
+    call << QStringLiteral("org.freedesktop.timedate1") << QStringLiteral("NTP");
+    auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::systemBus().asyncCall(call), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, watcher] {
+        watcher->deleteLater();
+        const QDBusPendingReply<QDBusVariant> reply = *watcher;
+        const QString answer = reply.isError() ? QString()
+            : reply.value().variant().toBool() ? QStringLiteral("Activadas") : QStringLiteral("Desactivadas");
+        if (answer == m_automatic)
+            return;
+        m_automatic = answer;
+        emit automaticChanged();
+    });
 }
 
 QString Clock::date() const

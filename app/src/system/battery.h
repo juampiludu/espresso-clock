@@ -37,6 +37,14 @@ class Battery : public QObject
     Q_PROPERTY(QString tileIcon READ tileIcon NOTIFY presentationChanged)
     Q_PROPERTY(QString summary READ summary NOTIFY presentationChanged)
     Q_PROPERTY(bool alarm READ alarm NOTIFY presentationChanged)
+    // The longer texts of Ajustes: "Cargando · Completa en 1 h 10 min", and
+    // what to do about a problem (or empty).
+    Q_PROPERTY(QString detail READ detail NOTIFY presentationChanged)
+    Q_PROPERTY(QString advice READ advice NOTIFY presentationChanged)
+    Q_PROPERTY(QString temperatureLabel READ temperatureLabel NOTIFY gaugeChanged) // "31 °C · Normal"
+    Q_PROPERTY(int cycles READ cycles NOTIFY gaugeChanged) // -1: unknown
+    // What is left of the original capacity, in %; -1: unknown.
+    Q_PROPERTY(int health READ health NOTIFY gaugeChanged)
 
 public:
     enum State { Unknown, Charging, Discharging, Idle };
@@ -51,11 +59,16 @@ public:
         bool valid = false;
         int level = -1;     // percent
         long currentUa = 0; // positive while charging
+        bool hasTemperature = false;
+        int temperature = 0;   // °C
+        int cycles = -1;
+        long chargeFullUah = 0; // the gauge's estimate of today's capacity
     };
     struct Managed {
         bool valid = false;
         PowerState power = NotManaged;
         long dischargeNotice = 0; // grows each time a notice is due
+        bool cold = false;        // PausedTemp because of the cold, not the heat
         int minutesToFull = -1;   // the daemon's estimate while charging; -1: none
     };
     struct Presentation {
@@ -63,6 +76,14 @@ public:
         QString tileIcon; // in the quick panel's battery tile
         QString summary;  // the tile's subtitle
         bool alarm = false; // level and icon in the danger color
+        QString detail; // Ajustes: the state in full
+        QString advice; // Ajustes: what the user can do; empty: nothing
+
+        bool operator==(const Presentation &o) const
+        {
+            return barIcon == o.barIcon && tileIcon == o.tileIcon && summary == o.summary
+                && alarm == o.alarm && detail == o.detail && advice == o.advice;
+        }
     };
 
     explicit Battery(QObject *parent = nullptr);
@@ -76,13 +97,20 @@ public:
     QString tileIcon() const { return m_presentation.tileIcon; }
     QString summary() const { return m_presentation.summary; }
     bool alarm() const { return m_presentation.alarm; }
+    QString detail() const { return m_presentation.detail; }
+    QString advice() const { return m_presentation.advice; }
+    QString temperatureLabel() const { return formatTemperature(m_reading); }
+    int cycles() const { return m_reading.cycles; }
+    int health() const { return healthOf(m_reading.chargeFullUah); }
 
     // Pure helpers, unit tested.
     static Reading read(const QString &sysfsRoot);
     static State classify(const Reading &reading);
     static Managed parseState(const QByteArray &text);
     static Presentation present(PowerState power, State fallback, int level,
-                                int minutesToFull = -1);
+                                int minutesToFull = -1, bool cold = false);
+    static QString formatTemperature(const Reading &reading);
+    static int healthOf(long chargeFullUah);
     // "35 min", "1 h 10 min", "3 h": exact under an hour, then rounded to
     // 5 minutes (as the charger screen), so the text does not move each minute.
     static QString duration(int minutes);
@@ -92,6 +120,7 @@ signals:
     void stateChanged();
     void currentChanged();
     void presentationChanged();
+    void gaugeChanged();
     // The charge manager raised its discharge notice (ADR 0004 rule 9): the
     // battery started draining after the tablet was on a wall charger.
     void dischargeNoticeRaised();

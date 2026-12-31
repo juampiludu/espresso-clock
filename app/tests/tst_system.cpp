@@ -6,10 +6,13 @@
 #include "colorscience.h"
 #include "network.h"
 #include "orientation.h"
+#include "photos.h"
 #include "photostore.h"
+#include "powerbutton.h"
 #include "preferences.h"
 #include "slideshow.h"
 #include "systeminfo.h"
+#include "timeformat.h"
 #include "openmeteo.h"
 #include "wallpaper.h"
 #include "weather.h"
@@ -33,6 +36,11 @@
 #include <QTest>
 #include <cstdio>
 #include <memory>
+
+#include <fcntl.h>
+#include <linux/input.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 namespace {
 // Writes a sysfs-like attribute file, creating its directories.
@@ -187,6 +195,136 @@ private slots:
         QCOMPARE(Clock::formatDate(QDate(2027, 1, 4)), QStringLiteral("Lunes, 4 de enero"));
     }
 
+    // Every way the UI writes a time, at the hours that go wrong.
+    void timeFormats_data()
+    {
+        QTest::addColumn<QTime>("time");
+        QTest::addColumn<QString>("clock");
+        QTest::addColumn<QString>("label");
+        QTest::addColumn<QString>("hour");
+        QTest::addColumn<QString>("article");
+        QTest::newRow("00:05") << QTime(0, 5) << "12:05" << "12:05 a. m." << "12 am" << "las 12:05 a. m.";
+        QTest::newRow("01:30") << QTime(1, 30) << "1:30" << "1:30 a. m." << "1 am" << "la 1:30 a. m.";
+        QTest::newRow("11:59") << QTime(11, 59) << "11:59" << "11:59 a. m." << "11 am" << "las 11:59 a. m.";
+        QTest::newRow("12:00") << QTime(12, 0) << "12:00" << "12:00 p. m." << "12 pm" << "las 12:00 p. m.";
+        QTest::newRow("12:59") << QTime(12, 59) << "12:59" << "12:59 p. m." << "12 pm" << "las 12:59 p. m.";
+        QTest::newRow("13:07") << QTime(13, 7) << "1:07" << "1:07 p. m." << "1 pm" << "la 1:07 p. m.";
+        QTest::newRow("23:59") << QTime(23, 59) << "11:59" << "11:59 p. m." << "11 pm" << "las 11:59 p. m.";
+    }
+    void timeFormats()
+    {
+        QFETCH(QTime, time);
+        const auto spaces = [](QString text) { return text.replace(QChar(0xA0), u' '); };
+        QTEST(TimeFormat::clock(time, false), "clock");
+        QTEST(spaces(TimeFormat::label(time, false)), "label");
+        QTEST(TimeFormat::hour(time, false), "hour");
+        QTEST(spaces(TimeFormat::withArticle(time, false)), "article");
+        // The 24-hour format is the plain one, everywhere.
+        const QString plain = time.toString("HH:mm");
+        QCOMPARE(TimeFormat::clock(time, true), plain);
+        QCOMPARE(TimeFormat::label(time, true), plain);
+        QCOMPARE(TimeFormat::hour(time, true), time.toString("HH"));
+        QCOMPARE(TimeFormat::withArticle(time, true), (time.hour() == 1 ? "la " : "las ") + plain);
+    }
+
+    void clockFollowsTheFormat()
+    {
+        qputenv("ESPRESSO_FIXED_TIME", "2026-12-31T21:07");
+        Clock clock;
+        qunsetenv("ESPRESSO_FIXED_TIME");
+        QCOMPARE(clock.time(), "21:07");
+        QSignalSpy changed(&clock, &Clock::timeChanged);
+        clock.setHour24(false);
+        QCOMPARE(clock.time(), "9:07"); // never a. m. or p. m. on the clock itself
+        QCOMPARE(changed.count(), 1);
+    }
+
+    void zoneNames()
+    {
+        if (!QTimeZone::isTimeZoneIdAvailable("Asia/Kolkata"))
+            QSKIP("no time zone database here");
+        const QDateTime at(QDate(2026, 12, 31), QTime(12, 0), QTimeZone::UTC);
+        const auto name = [&](const char *id) { return Clock::formatZone(QTimeZone(id), at); };
+        QCOMPARE(name("America/Argentina/Cordoba"), "Argentina (GMT−3)");
+        QCOMPARE(name("Asia/Kolkata"), "Kolkata (GMT+5:30)"); // no Spanish locale there
+        QCOMPARE(name("UTC"), "UTC (GMT)");
+    }
+
+    // The power button: a pipe stands in for the kernel's input device.
+    void powerButton()
+    {
+        QTemporaryDir dir;
+        const QByteArray path = QFile::encodeName(dir.filePath("keys"));
+        QCOMPARE(::mkfifo(path.constData(), 0600), 0);
+        const int writer = ::open(path.constData(), O_RDWR | O_CLOEXEC);
+        QVERIFY(writer >= 0);
+        const auto key = [&](int code, int value) {
+            input_event event{};
+            event.type = EV_KEY;
+            event.code = quint16(code);
+            event.value = value;
+            QCOMPARE(::write(writer, &event, sizeof event), ssize_t(sizeof event));
+        };
+        qputenv("ESPRESSO_POWER_KEY", path);
+        PowerButton button;
+        qunsetenv("ESPRESSO_POWER_KEY");
+        QVERIFY(button.available());
+        QSignalSpy shortPress(&button, &PowerButton::shortPressed);
+        QSignalSpy longPress(&button, &PowerButton::longPressed);
+
+        key(KEY_VOLUMEUP, 1);
+        key(KEY_VOLUMEUP, 0);
+        key(KEY_POWER, 1);
+        QTest::qWait(100);
+        QCOMPARE(shortPress.count(), 0); // not yet: it could become a long one
+        key(KEY_POWER, 0);
+        QTRY_COMPARE(shortPress.count(), 1);
+        QCOMPARE(longPress.count(), 0);
+
+        key(KEY_POWER, 1);
+        QTRY_COMPARE(longPress.count(), 1); // with the finger still down
+        key(KEY_POWER, 2);
+        key(KEY_POWER, 0);
+        QTest::qWait(100);
+        QCOMPARE(shortPress.count(), 1);
+        ::close(writer);
+    }
+
+    void withoutAPowerButton()
+    {
+        qputenv("ESPRESSO_POWER_KEY", "/nonexistent");
+        QVERIFY(!PowerButton().available());
+        qunsetenv("ESPRESSO_POWER_KEY");
+    }
+
+    void savedNetworks()
+    {
+        Network::Snapshot s;
+        s.connected = true;
+        s.ssid = "Casa";
+        s.savedNames = {"Trabajo", "Celular", "Casa", "Bar"};
+        s.inRange = {"Casa", "Trabajo", "Vecino"};
+        QStringList shown;
+        for (const QVariant &row : Network::savedList(s))
+            shown.append(row.toMap()["name"].toString() + ": " + row.toMap()["status"].toString());
+        QCOMPARE(shown, QStringList({"Casa: Conectada", "Trabajo: Al alcance", "Bar: No está al alcance",
+                                     "Celular: No está al alcance"}));
+        s.connected = false; // the last name must not look connected
+        QVERIFY(!Network::savedList(s).constFirst().toMap()["connected"].toBool());
+        QCOMPARE(Network::qualityFor(90), "Señal muy buena");
+        QCOMPARE(Network::qualityFor(10), "Señal débil");
+        QCOMPARE(Network::qualityFor(0), "");
+    }
+
+    void photosSummary()
+    {
+        QCOMPARE(Photos::summaryFor(0, 0, 30), "Todavía no hay fotos");
+        QCOMPARE(Photos::summaryFor(24, 20, 30), "24 fotos · Cambia cada 30 min");
+        QCOMPARE(Photos::summaryFor(24, 20, 60), "24 fotos · Cambia cada hora");
+        QCOMPARE(Photos::summaryFor(24, 20, 0), "24 fotos · No cambia sola");
+        QCOMPARE(Photos::summaryFor(1, 1, 30), "1 foto · No cambia sola");
+    }
+
     void classify_data()
     {
         QTest::addColumn<bool>("valid");
@@ -271,41 +409,41 @@ private slots:
         QTest::addColumn<bool>("alarm");
         const int any = Battery::Idle;
         QTest::newRow("unplugged") << int(Battery::Unplugged) << any << 62 << -1 << "" << "battery-level"
-                                   << "Batería · descargando" << false;
+                                   << "Usando batería" << false;
         QTest::newRow("unplugged low") << int(Battery::Unplugged) << any << 15 << -1 << "" << "battery-level"
                                        << "Batería baja" << true;
         QTest::newRow("fast") << int(Battery::ChargingFast) << any << 67 << -1 << "bolt" << "battery"
-                              << "Carga rápida" << false;
+                              << "Cargando" << false;
         QTest::newRow("slow, low") << int(Battery::ChargingSlow) << any << 10 << -1 << "bolt" << "battery"
-                                   << "Carga lenta" << false;
+                                   << "Cargando lentamente" << false;
         QTest::newRow("draining") << int(Battery::DrainingOnCable) << any << 41 << -1 << "alert"
-                                  << "battery-alert" << "Descarga enchufada" << true;
+                                  << "battery-alert" << "No está cargando" << true;
         QTest::newRow("full") << int(Battery::Full) << any << 98 << -1 << "plug" << "battery-full"
-                              << "Llena · en pausa" << false;
+                              << "Completa" << false;
         QTest::newRow("temp") << int(Battery::PausedTemp) << any << 58 << -1 << "thermometer"
-                              << "battery-thermo" << "Pausa · temperatura" << false;
+                              << "battery-thermo" << "Carga en pausa" << false;
         // The time to full, only while charging.
         QTest::newRow("fast, 35 min") << int(Battery::ChargingFast) << any << 70 << 35 << "bolt" << "battery"
-                                      << "Llena en 35 min" << false;
+                                      << "Cargando · 35 min" << false;
         QTest::newRow("fast, 68 min") << int(Battery::ChargingFast) << any << 40 << 68 << "bolt" << "battery"
-                                      << "Llena en 1 h 10 min" << false;
+                                      << "Cargando · 1 h 10 min" << false;
         QTest::newRow("slow, 5 h 19") << int(Battery::ChargingSlow) << any << 20 << 319 << "bolt" << "battery"
-                                      << "Lenta · 5 h 20 min" << false;
+                                      << "Cargando lentamente" << false;
         QTest::newRow("fast, 179 min") << int(Battery::ChargingFast) << any << 20 << 179 << "bolt" << "battery"
-                                       << "Llena en 3 h" << false;
+                                       << "Cargando · 3 h" << false;
         QTest::newRow("fast, almost") << int(Battery::ChargingFast) << any << 99 << 3 << "bolt" << "battery"
-                                      << "Casi llena" << false;
+                                      << "Casi completa" << false;
         QTest::newRow("slow, almost") << int(Battery::ChargingSlow) << any << 90 << 0 << "bolt" << "battery"
-                                      << "Lenta · casi llena" << false;
+                                      << "Casi completa" << false;
         QTest::newRow("draining ignores minutes") << int(Battery::DrainingOnCable) << any << 41 << 30 << "alert"
-                                                  << "battery-alert" << "Descarga enchufada" << true;
+                                                  << "battery-alert" << "No está cargando" << true;
         QTest::newRow("full ignores minutes") << int(Battery::Full) << any << 100 << 30 << "plug"
-                                              << "battery-full" << "Llena · en pausa" << false;
+                                              << "battery-full" << "Completa" << false;
         // Without espresso-charged: the sign of the current, as before.
         QTest::newRow("no service, charging") << int(Battery::NotManaged) << int(Battery::Charging) << 50 << -1
-                                              << "bolt" << "battery" << "Batería · cargando" << false;
+                                              << "bolt" << "battery" << "Cargando" << false;
         QTest::newRow("no service, idle") << int(Battery::NotManaged) << int(Battery::Idle) << 50 << -1 << ""
-                                          << "battery-level" << "Batería · conectada" << false;
+                                          << "battery-level" << "Enchufada" << false;
         QTest::newRow("no service, draining low") << int(Battery::NotManaged) << int(Battery::Discharging)
                                                   << 12 << -1 << "" << "battery-level" << "Batería baja" << true;
     }
@@ -327,6 +465,50 @@ private slots:
         QCOMPARE(p.alarm, alarm);
         // Every summary fits the quick panel tile (about 21 characters).
         QVERIFY(p.summary.size() <= 21);
+    }
+
+    // Ajustes has room for the whole line, and says what to do.
+    void batteryDetail()
+    {
+        const auto shown = [](Battery::PowerState power, int level, int minutes, bool cold = false) {
+            return Battery::present(power, Battery::Idle, level, minutes, cold);
+        };
+        QCOMPARE(shown(Battery::ChargingFast, 40, 68).detail, "Cargando · Completa en 1 h 10 min");
+        QCOMPARE(shown(Battery::ChargingFast, 40, 68).advice, "");
+        QCOMPARE(shown(Battery::ChargingSlow, 20, 319).detail, "Cargando lentamente · Completa en 5 h 20 min");
+        QVERIFY(shown(Battery::ChargingSlow, 20, 319).advice.contains("2 A"));
+        QCOMPARE(shown(Battery::ChargingFast, 99, 4).detail, "Cargando · Casi completa");
+        QCOMPARE(shown(Battery::Unplugged, 62, -1).advice, "");
+        QVERIFY(shown(Battery::Unplugged, 12, -1).advice.startsWith("Conectá el cargador"));
+        QVERIFY(shown(Battery::DrainingOnCable, 41, -1).advice.startsWith("El cargador no alcanza"));
+        QVERIFY(shown(Battery::PausedTemp, 58, -1).advice.contains("caliente"));
+        QVERIFY(shown(Battery::PausedTemp, 58, -1, true).advice.contains("fría"));
+        QVERIFY(Battery::parseState("state=paused_temp\ncharging=paused-cold\n").cold);
+        QVERIFY(!Battery::parseState("state=paused_temp\ncharging=paused-hot\n").cold);
+    }
+
+    void batteryGauge()
+    {
+        QTemporaryDir root;
+        const QString bat = "class/power_supply/bat/";
+        writeAttribute(root.path(), bat + "type", "Battery");
+        writeAttribute(root.path(), bat + "capacity", "82");
+        Battery::Reading reading = Battery::read(root.path());
+        QCOMPARE(Battery::formatTemperature(reading), ""); // unknown, not 0 °C
+        QCOMPARE(reading.cycles, -1);
+        QCOMPARE(Battery::healthOf(reading.chargeFullUah), -1);
+        writeAttribute(root.path(), bat + "temp", "279");
+        writeAttribute(root.path(), bat + "cycle_count", "1424");
+        writeAttribute(root.path(), bat + "charge_full", "2950000");
+        reading = Battery::read(root.path());
+        QCOMPARE(Battery::formatTemperature(reading), "28 °C · Normal");
+        QCOMPARE(reading.cycles, 1424);
+        QCOMPARE(Battery::healthOf(reading.chargeFullUah), 74); // of 4000 mAh
+        QCOMPARE(Battery::healthOf(4200000), 100);
+        reading.temperature = 46;
+        QCOMPARE(Battery::formatTemperature(reading), "46 °C · Alta");
+        reading.temperature = -2;
+        QCOMPARE(Battery::formatTemperature(reading), "-2 °C · Baja");
     }
 
     // The app follows the daemon's file (replaced with a rename, as the
@@ -352,7 +534,7 @@ private slots:
         qunsetenv("ESPRESSO_SYSFS_ROOT");
         qunsetenv("ESPRESSO_CHARGED_STATE");
         QCOMPARE(int(battery.powerState()), int(Battery::ChargingFast));
-        QCOMPARE(battery.summary(), QStringLiteral("Carga rápida"));
+        QCOMPARE(battery.summary(), QStringLiteral("Cargando"));
 
         QSignalSpy notices(&battery, &Battery::dischargeNoticeRaised);
         publish("state=unplugged\ndischarge_notice=3\n");
@@ -492,6 +674,12 @@ private slots:
         QCOMPARE(v["uvIndex"].toInt(), 9);
         QCOMPARE(v["uvLabel"].toString(), QStringLiteral("Muy alto"));
         QCOMPARE(v["sunrise"].toString(), QStringLiteral("06:08"));
+        // The same, in the 12-hour format: no a. m. or p. m. for the sun.
+        const QVariantMap h12 =
+            Weather::buildView(sample(), at("2026-12-19T12:05"), at("2026-12-19T12:20"), false);
+        QCOMPARE(h12["sunrise"].toString(), "6:08");
+        QVERIFY(h12["sunset"].toString().startsWith("8:"));
+        QCOMPARE(h12["hourly"].toList().constFirst().toMap()["label"].toString(), "1 pm");
         QCOMPARE(v["sunset"].toString(), QStringLiteral("20:19"));
         QCOMPARE(v["rain"].toString(), QStringLiteral("0 mm"));
         QCOMPARE(v["pressure"].toInt(), 1011);
@@ -780,8 +968,14 @@ private slots:
     {
         QCOMPARE(SystemInfo::formatUptime(59), QStringLiteral("0 min"));
         QCOMPARE(SystemInfo::formatUptime(12 * 60), QStringLiteral("12 min"));
+        QCOMPARE(SystemInfo::formatUptime(86400), "1 día y 0 h");
+        QCOMPARE(SystemInfo::formatTemperature(52), "52 °C · Normal");
+        QCOMPARE(SystemInfo::formatTemperature(80), "80 °C · Alta");
+        QCOMPARE(SystemInfo::formatTemperature(-1), "—");
+        QCOMPARE(SystemInfo::formatGb(1.24), "1,2 GB");
+        QCOMPARE(SystemInfo::formatGb(3.98), "4 GB");
         QCOMPARE(SystemInfo::formatUptime(5 * 3600 + 7 * 60), QStringLiteral("5 h 7 min"));
-        QCOMPARE(SystemInfo::formatUptime(3 * 86400 + 4 * 3600 + 59), QStringLiteral("3 d 4 h"));
+        QCOMPARE(SystemInfo::formatUptime(3 * 86400 + 4 * 3600 + 59), QStringLiteral("3 días y 4 h"));
     }
 
     void wallpaperFollowsTheLibrary()

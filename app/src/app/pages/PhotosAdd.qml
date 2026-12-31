@@ -93,7 +93,7 @@ Item {
 
         Column {
             spacing: 16
-            Step { number: 1; title: "Abrí la cámara del celular"; hint: "Tiene que estar en el mismo Wi-Fi" }
+            Step { number: 1; title: "Abrí la cámara del celular"; hint: "Tiene que usar el mismo Wi-Fi que la tablet" }
             Step { number: 2; title: "Apuntá al código"; hint: "Tocá el enlace que aparece" }
             Step { number: 3; title: "Elegí tus fotos"; hint: "Aparecen solas en el reloj" }
         }
@@ -107,7 +107,7 @@ Item {
                 x: 22
                 y: 14
                 spacing: 4
-                Label { text: "Desde la compu, escribí en el navegador"; color: Theme.inkSoft; font.pixelSize: 14 }
+                Label { text: "En una computadora, abrí esta dirección"; color: Theme.inkSoft; font.pixelSize: 14 }
                 Item {
                     width: name.width + 14 + other.width
                     height: name.height

@@ -5,7 +5,7 @@
 //   left:  Wi-Fi and battery pills, and a group of round buttons, each with
 //          its name and its state;
 //   right: brightness and night mode, power, shortcuts.
-// The power buttons open PowerDialog, which asks before doing anything.
+// The power buttons ask Main for PowerDialog, which asks before doing anything.
 // White-ish (the accent) means active, translucent means inactive. Only what
 // works is here (user, 2026-12-31): a control arrives with its feature.
 //
@@ -24,13 +24,13 @@ Item {
     property real progress: 0
     readonly property bool isOpen: progress > 0
 
-    // Asks Main to open an app (Wi-Fi, Sistema, ...).
-    signal appRequested(string id, string title, string icon)
+    // Asks Main to open an app, on one of its views ("ajustes", "wifi").
+    signal appRequested(string id, string view)
+    // Asks Main for a power dialog: apagar, reiniciar or avanzado (PowerDialog).
+    signal powerRequested(string mode)
 
     function open() { settle.to = 1; settle.restart() }
-    function close() { settle.to = 0; settle.restart(); powerDialog.cancel() }
-    // Opens a power dialog: apagar, reiniciar or avanzado (see PowerDialog).
-    function askPower(mode) { powerDialog.show(mode) }
+    function close() { settle.to = 0; settle.restart() }
 
     // When the photo changes by itself, or why it cannot be changed. Rounded
     // down: `now` is the start of the minute, up to 59 s behind.
@@ -173,7 +173,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 icon: "settings"
                 flat: true
-                onClicked: panel.appRequested("ajustes", "Ajustes", "settings")
+                onClicked: panel.appRequested("ajustes", "")
             }
         }
 
@@ -196,13 +196,14 @@ Item {
                     width: parent.width
                     spacing: 14
                     InfoPill {
+                        objectName: "wifiPill"
                         width: (parent.width - parent.spacing) / 2
                         icon: Network.connected ? "wifi" : "wifi-off"
                         title: "Wi-Fi"
                         subtitle: !Network.available ? "No disponible"
                                   : Network.connected ? Network.ssid : "Sin conexión"
                         active: Network.connected
-                        onClicked: panel.appRequested("wifi", "Wi-Fi", "wifi")
+                        onClicked: panel.appRequested("ajustes", "wifi")
                     }
                     InfoPill {
                         width: (parent.width - parent.spacing) / 2
@@ -211,7 +212,7 @@ Item {
                         subtitle: Battery.available ? Battery.summary : "No disponible"
                         active: Battery.available
                         alarm: Battery.available && Battery.alarm
-                        onClicked: panel.appRequested("bateria", "Batería", "battery")
+                        onClicked: panel.appRequested("ajustes", "bateria")
                     }
                 }
 
@@ -233,11 +234,7 @@ Item {
                                       : Preferences.autoRotate ? "Automática" : "Bloqueada"
                             enabled: Orientation.available
                             highlighted: Preferences.autoRotate
-                            onClicked: {
-                                // A lock keeps the screen as it is now, also after a restart.
-                                Preferences.lockedUpsideDown = Orientation.upsideDown
-                                Preferences.autoRotate = !Preferences.autoRotate
-                            }
+                            onClicked: Preferences.toggleAutoRotate(Orientation.upsideDown)
                         }
                         LabeledButton {
                             objectName: "nextPhoto"
@@ -342,19 +339,19 @@ Item {
                             objectName: "powerReboot"
                             icon: "restart"
                             size: 60
-                            onClicked: panel.askPower("reiniciar")
+                            onClicked: panel.powerRequested("reiniciar")
                         }
                         IconButton {
                             objectName: "powerOff"
                             icon: "power"
                             size: 60
-                            onClicked: panel.askPower("apagar")
+                            onClicked: panel.powerRequested("apagar")
                         }
                         IconButton {
                             objectName: "powerAdvanced"
                             icon: "more"
                             size: 60
-                            onClicked: panel.askPower("avanzado")
+                            onClicked: panel.powerRequested("avanzado")
                         }
                     }
                 }
@@ -370,7 +367,7 @@ Item {
                         subtitle: Photos.status !== Photos.Ready ? ""
                                   : Photos.count === 1 ? "1 foto" : Photos.count + " fotos"
                         deepCircle: true
-                        onClicked: panel.appRequested("fotos", "Fondos y fotos", "image")
+                        onClicked: panel.appRequested("fotos", "")
                     }
                     InfoPill {
                         width: (parent.width - parent.spacing) / 2
@@ -379,7 +376,7 @@ Item {
                         subtitle: (SystemInfo.cpuTemperature >= 0 ? "CPU " + SystemInfo.cpuTemperature + " °C · " : "")
                                   + SystemInfo.memoryUsedMb + " MB"
                         deepCircle: true
-                        onClicked: panel.appRequested("sistema", "Sistema", "info")
+                        onClicked: panel.appRequested("ajustes", "acerca")
                     }
                 }
             }
@@ -399,24 +396,6 @@ Item {
                 color: Theme.handle
             }
             TapHandler { onTapped: panel.close() }
-        }
-    }
-
-    // Over the sheet, not inside it: its blur takes a picture of the sheet.
-    PowerDialog {
-        id: powerDialog
-        objectName: "powerDialog"
-        anchors.fill: parent
-        backdropSource: sheet
-        onConfirmed: mode => {
-            if (mode === "apagar")
-                Power.powerOff()
-            else if (mode === "reiniciar")
-                Power.reboot()
-            else if (mode === "app")
-                Power.restartApp()
-            else
-                Power.rebootInto(mode) // recovery or download
         }
     }
 }

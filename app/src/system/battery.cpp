@@ -12,6 +12,12 @@ constexpr int kPollMs = 30000;
 constexpr long kIdleBandUa = 20000;
 // At or below this level, a battery that is not charging is shown in red.
 constexpr int kLowLevel = 15;
+// The battery's nominal capacity (4000 mAh). Not charge_full_design: that is the
+// device tree's value (5333 mAh), which is not this battery's.
+constexpr long kNominalUah = 4000000;
+// Outside this range the charge manager pauses the charge (ADR 0004).
+constexpr int kHotCelsius = 45;
+constexpr int kColdCelsius = 0;
 
 // Reads the first line of a sysfs attribute. Returns false if it is missing.
 bool readAttribute(const QString &path, QByteArray *value)
@@ -74,6 +80,8 @@ void Battery::update(const Reading &next, const Managed &managed)
     const bool levelDiffers = next.valid != m_reading.valid || next.level != m_reading.level;
     const bool stateDiffers = classify(next) != classify(m_reading) || managed.power != m_managed.power;
     const bool currentDiffers = next.currentUa / 1000 != m_reading.currentUa / 1000;
+    const bool gaugeDiffers = formatTemperature(next) != formatTemperature(m_reading)
+        || next.cycles != m_reading.cycles || next.chargeFullUah != m_reading.chargeFullUah;
     m_reading = next;
     m_managed = managed;
 
@@ -87,11 +95,9 @@ void Battery::update(const Reading &next, const Managed &managed)
         m_noticeSeen = true;
     }
 
-    const Presentation shown =
-        present(m_managed.power, classify(m_reading), m_reading.level, m_managed.minutesToFull);
-    const bool presentationDiffers = shown.barIcon != m_presentation.barIcon
-        || shown.tileIcon != m_presentation.tileIcon || shown.summary != m_presentation.summary
-        || shown.alarm != m_presentation.alarm;
+    const Presentation shown = present(m_managed.power, classify(m_reading), m_reading.level,
+                                       m_managed.minutesToFull, m_managed.cold);
+    const bool presentationDiffers = !(shown == m_presentation);
     m_presentation = shown;
 
     // Separate signals: the status bar only redraws when the level or the
@@ -104,6 +110,8 @@ void Battery::update(const Reading &next, const Managed &managed)
         emit currentChanged();
     if (presentationDiffers)
         emit presentationChanged();
+    if (gaugeDiffers)
+        emit gaugeChanged();
     if (raise)
         emit dischargeNoticeRaised();
 }
@@ -132,6 +140,17 @@ Battery::Reading Battery::read(const QString &sysfsRoot)
             if (ok)
                 reading.currentUa = current;
         }
+        if (readAttribute(dir + QStringLiteral("/temp"), &value)) { // tenths of a degree
+            const int tenths = value.toInt(&reading.hasTemperature);
+            reading.temperature = qRound(tenths / 10.0);
+        }
+        if (readAttribute(dir + QStringLiteral("/cycle_count"), &value)) {
+            const int cycles = value.toInt(&ok);
+            if (ok)
+                reading.cycles = cycles;
+        }
+        if (readAttribute(dir + QStringLiteral("/charge_full"), &value))
+            reading.chargeFullUah = value.toLong();
         reading.valid = reading.level >= 0;
         break;
     }
@@ -173,6 +192,8 @@ Battery::Managed Battery::parseState(const QByteArray &text)
                     managed.valid = true;
                 }
             }
+        } else if (key == "charging") {
+            managed.cold = value == "paused-cold";
         } else if (key == "discharge_notice") {
             managed.dischargeNotice = value.toLong();
         } else if (key == "minutes_to_full") {
@@ -197,49 +218,74 @@ QString Battery::duration(int minutes)
     return QStringLiteral("%1 h %2 min").arg(minutes / 60).arg(minutes % 60);
 }
 
-Battery::Presentation Battery::present(PowerState power, State fallback, int level,
-                                       int minutesToFull)
+QString Battery::formatTemperature(const Reading &reading)
 {
-    // Canvas "Batería en la app (4.5b, paso 4)": the six states. Short texts:
-    // the quick panel tile leaves ~135 px, about 21 characters of Inter 13 px.
-    // While charging, the daemon's time to full replaces the state's name
-    // ("Llena en 1 h 10 min" is 116 px; "Completa en …" would not fit).
+    if (!reading.hasTemperature)
+        return QString();
+    const QString level = reading.temperature >= kHotCelsius ? QStringLiteral("Alta")
+        : reading.temperature <= kColdCelsius ? QStringLiteral("Baja") : QStringLiteral("Normal");
+    return QStringLiteral("%1 °C · %2").arg(reading.temperature).arg(level);
+}
+
+int Battery::healthOf(long chargeFullUah)
+{
+    return chargeFullUah > 0 ? int(qMin(100L, (chargeFullUah / 1000 * 100 + kNominalUah / 2000) / (kNominalUah / 1000))) : -1;
+}
+
+Battery::Presentation Battery::present(PowerState power, State fallback, int level,
+                                       int minutesToFull, bool cold)
+{
+    // Canvas "Sistema de diseño", artboard Textos (user, 2026-12-31): the words
+    // of any phone. The summary is short: the quick panel's tile leaves ~135 px,
+    // about 21 characters of Inter 13 px. The detail has the whole line.
     const bool low = level >= 0 && level <= kLowLevel;
-    if ((power == ChargingFast || power == ChargingSlow) && minutesToFull >= 0) {
-        const bool almost = level >= 99 || minutesToFull < 1;
-        QString text;
-        if (power == ChargingFast)
-            text = almost ? QStringLiteral("Casi llena") : QStringLiteral("Llena en ") + duration(minutesToFull);
-        else
-            text = almost ? QStringLiteral("Lenta · casi llena") : QStringLiteral("Lenta · ") + duration(minutesToFull);
-        return {QStringLiteral("bolt"), QStringLiteral("battery"), text, false};
+    if (power == ChargingFast || power == ChargingSlow) {
+        const bool slow = power == ChargingSlow;
+        const QString name = slow ? QStringLiteral("Cargando lentamente") : QStringLiteral("Cargando");
+        const QString almost = QStringLiteral("Casi completa");
+        QString summary = name;
+        QString detail = name;
+        if (minutesToFull >= 0 && (level >= 99 || minutesToFull < 1)) {
+            summary = almost;
+            detail += QStringLiteral(" · ") + almost;
+        } else if (minutesToFull >= 0) {
+            const QString time = duration(minutesToFull);
+            if (!slow)
+                summary += QStringLiteral(" · ") + time;
+            detail += QStringLiteral(" · Completa en ") + time;
+        }
+        return {QStringLiteral("bolt"), QStringLiteral("battery"), summary, false, detail,
+                slow ? QStringLiteral("Con un cargador de pared de 2 A carga más rápido.") : QString()};
     }
+    const auto plain = [](const char *barIcon, const char *tileIcon, const QString &text, bool alarm = false,
+                          const QString &advice = QString()) {
+        return Presentation{QString::fromLatin1(barIcon), QString::fromLatin1(tileIcon), text, alarm, text, advice};
+    };
     switch (power) {
     case ChargingFast:
-        return {QStringLiteral("bolt"), QStringLiteral("battery"), QStringLiteral("Carga rápida"), false};
     case ChargingSlow:
-        return {QStringLiteral("bolt"), QStringLiteral("battery"), QStringLiteral("Carga lenta"), false};
+        break; // above
     case DrainingOnCable:
-        return {QStringLiteral("alert"), QStringLiteral("battery-alert"),
-                QStringLiteral("Descarga enchufada"), true};
+        return plain("alert", "battery-alert", QStringLiteral("No está cargando"), true,
+                     QStringLiteral("El cargador no alcanza. Probá con otro cargador u otro cable."));
     case Full:
-        return {QStringLiteral("plug"), QStringLiteral("battery-full"),
-                QStringLiteral("Llena · en pausa"), false};
+        return plain("plug", "battery-full", QStringLiteral("Completa"));
     case PausedTemp:
-        return {QStringLiteral("thermometer"), QStringLiteral("battery-thermo"),
-                QStringLiteral("Pausa · temperatura"), false};
+        return plain("thermometer", "battery-thermo", QStringLiteral("Carga en pausa"), false,
+                     cold ? QStringLiteral("La batería está muy fría. La carga sigue sola cuando tome temperatura.")
+                          : QStringLiteral("La batería está muy caliente. La carga sigue sola cuando se enfríe."));
     case Unplugged:
         break;
     case NotManaged:
         // Without the charge manager: only the sign of the current.
         if (fallback == Charging)
-            return {QStringLiteral("bolt"), QStringLiteral("battery"), QStringLiteral("Batería · cargando"),
-                    false};
+            return plain("bolt", "battery", QStringLiteral("Cargando"));
         if (fallback == Idle && !low)
-            return {QString(), QStringLiteral("battery-level"), QStringLiteral("Batería · conectada"), false};
+            return plain("", "battery-level", QStringLiteral("Enchufada"));
         break;
     }
     if (low)
-        return {QString(), QStringLiteral("battery-level"), QStringLiteral("Batería baja"), true};
-    return {QString(), QStringLiteral("battery-level"), QStringLiteral("Batería · descargando"), false};
+        return plain("", "battery-level", QStringLiteral("Batería baja"), true,
+                     QStringLiteral("Conectá el cargador. La tablet se apaga sola si baja demasiado."));
+    return plain("", "battery-level", QStringLiteral("Usando batería"));
 }

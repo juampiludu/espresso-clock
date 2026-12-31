@@ -67,8 +67,7 @@ private:
         m_photos = std::make_unique<PhotoService>(library, card);
         if (!m_photos->listen(QHostAddress::LocalHost, port))
             return {};
-        QMetaObject::invokeMethod(m_window, "openApp", Q_ARG(QVariant, "fotos"), Q_ARG(QVariant, "Fondos y fotos"),
-                                  Q_ARG(QVariant, "image"));
+        QMetaObject::invokeMethod(m_window, "openApp", Q_ARG(QVariant, "fotos"), Q_ARG(QVariant, ""));
         return ids;
     }
     QString appId() const { return m_window->property("appId").toString(); }
@@ -117,14 +116,22 @@ private:
         return nullptr;
     }
 
-    // Taps the middle of the item named `name`, once it is visible.
+    // Taps the middle of the item named `name`, once it is visible and still.
     void tapItem(const QString &name)
     {
         QQuickItem *item = findItem(m_window->contentItem(), name);
         QVERIFY2(item, qPrintable(name));
         QTRY_VERIFY2(item->isVisible(), qPrintable(name));
-        const QPoint center = item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint();
-        swipe(center, center, 1);
+        // Where it ends up: a new list is laid out, or a page slides in.
+        const auto center = [item] {
+            return item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint();
+        };
+        QPoint last = center();
+        for (int still = 0; still < 2; last = center()) {
+            QTest::qWait(20);
+            still = center() == last ? still + 1 : 0;
+        }
+        swipe(last, last, 1);
     }
 
     // Opens the quick panel and checks that logind is there (the power
@@ -349,7 +356,7 @@ private slots:
         openPanelForPower();
         tapItem(QStringLiteral("powerAdvanced"));
         QTRY_COMPARE(dialogMode(), QStringLiteral("avanzado"));
-        tapItem(QStringLiteral("advanced_download"));
+        tapItem(QStringLiteral("option_download"));
         QTRY_COMPARE(dialogMode(), QStringLiteral("download"));
         QTest::ignoreMessage(QtInfoMsg, "Power: SetRebootParameter download, then Reboot (dry run)");
         tapItem(QStringLiteral("dialogConfirm"));
@@ -450,7 +457,7 @@ private slots:
             const QQuickItem *item = findItem(m_window->contentItem(), "cardText");
             return item ? item->property("text").toString() : QString();
         };
-        QTRY_COMPARE(text(), QStringLiteral("Copia en la microSD al día"));
+        QTRY_COMPARE(text(), QStringLiteral("Copia de seguridad al día"));
     }
 
     void aNewPhotoDissolvesIn()
@@ -572,6 +579,109 @@ private slots:
         }
     }
 
+    // Ajustes (4.7): the tab, the panel and the list lead to the sections.
+    void settingsSections()
+    {
+        const auto open = [this](const char *section) {
+            const QQuickItem *entry = findItem(m_window->contentItem(), QStringLiteral("section_") + section);
+            return appId() == "ajustes" && entry && entry->property("chosen").toBool();
+        };
+        pager()->setProperty("currentIndex", 3);
+        tapItem("tabBattery");
+        QTRY_VERIFY(open("bateria"));
+        for (const char *section : {"wifi", "pantalla", "colores", "hora", "clima", "acerca"}) {
+            tapItem(QStringLiteral("section_") + section);
+            QTRY_VERIFY2(open(section), section);
+        }
+        // From the panel to another section, with Ajustes already open.
+        panel()->setProperty("progress", 1.0);
+        tapItem("wifiPill");
+        QTRY_VERIFY(open("wifi"));
+        QTRY_COMPARE(panelProgress(), 0.0);
+        tapItem("settingsBack");
+        QTRY_COMPARE(appId(), QString());
+        QCOMPARE(page(), 3);
+    }
+
+    void theTabLeadsToThePhotos()
+    {
+        openPhotos(1);
+        m_window->setProperty("appId", QString());
+        pager()->setProperty("currentIndex", 3);
+        QTest::qWait(500);
+        tapItem("tabAdd");
+        QTRY_VERIFY(shows("addPhotos"));
+        tapItem("photosBack");
+        tapItem("photosBack");
+        QTRY_COMPARE(appId(), QString());
+        QTest::qWait(400); // the dissolve: the tab is back
+        tapItem("tabPhotos");
+        QTRY_VERIFY(shows("photosAdd"));
+        QVERIFY(!shows("addPhotos"));
+    }
+
+    void colorsAreChosenInSettings()
+    {
+        QMetaObject::invokeMethod(m_window, "openApp", Q_ARG(QVariant, "ajustes"), Q_ARG(QVariant, "colores"));
+        QTRY_VERIFY(shows("palette_rosa"));
+        const QColor automatic = theme()->property("accent").value<QColor>();
+        tapItem("palette_rosa");
+        QTRY_COMPARE(theme()->property("accent").value<QColor>(), QColor("#FEA6C4"));
+        tapItem("palette_");
+        QTRY_COMPARE(theme()->property("accent").value<QColor>(), automatic);
+        // Fondos y fotos comes back to where it was opened from.
+        tapItem("settingPhotos");
+        QTRY_COMPARE(appId(), "fotos");
+        tapItem("photosBack");
+        QTRY_COMPARE(appId(), "ajustes");
+        QTRY_VERIFY(shows("palette_rosa"));
+        tapItem("settingsBack");
+        QTRY_COMPARE(appId(), QString());
+    }
+
+    void the12HourFormat()
+    {
+        stopApp();
+        qputenv("ESPRESSO_FIXED_TIME", "2026-12-31T21:07");
+        startApp();
+        qunsetenv("ESPRESSO_FIXED_TIME");
+        const QObject *clock = m_engine->singletonInstance<QObject *>("EspressoClock.System", "Clock");
+        QCOMPARE(clock->property("time").toString(), "21:07");
+        QMetaObject::invokeMethod(m_window, "openApp", Q_ARG(QVariant, "ajustes"), Q_ARG(QVariant, "hora"));
+        QTRY_VERIFY(shows("settingHour24"));
+        const auto example = [this] {
+            return findItem(m_window->contentItem(), "settingHour24")->property("subtitle").toString()
+                .replace(QChar(0xA0), u' ');
+        };
+        QCOMPARE(example(), "Ejemplo: 21:45");
+        tapItem("settingHour24");
+        QTRY_COMPARE(clock->property("time").toString(), "9:07");
+        QCOMPARE(example(), "Ejemplo: 9:45 p. m.");
+        const QObject *weather = m_engine->singletonInstance<QObject *>("EspressoClock.System", "Weather");
+        QCOMPARE(weather->property("hour24").toBool(), false);
+    }
+
+    // The power button, as on a phone (user, 2026-12-31).
+    void thePowerButton()
+    {
+        QObject *button = m_engine->singletonInstance<QObject *>("EspressoClock.System", "PowerButton");
+        QVERIFY(button);
+        QMetaObject::invokeMethod(button, "longPressed");
+        QTRY_COMPARE(dialogMode(), "menu");
+        QCOMPARE(panelProgress(), 0.0); // over the clock, not over the panel
+        tapItem("option_avanzado");
+        QTRY_COMPARE(dialogMode(), "avanzado");
+        swipe({40, 560}, {40, 560}, 1);
+        QTRY_COMPARE(dialogMode(), QString());
+
+        QMetaObject::invokeMethod(button, "longPressed");
+        tapItem("option_apagar");
+        QTRY_COMPARE(dialogMode(), "apagar"); // it still asks
+        QTest::ignoreMessage(QtInfoMsg, "Power: PowerOff (dry run)");
+        tapItem("dialogConfirm");
+        QTRY_COMPARE(dialogMode(), QString());
+    }
+
     void aTouchOnlyWakesTheScreen()
     {
         stopApp();
@@ -602,6 +712,22 @@ private slots:
         QCOMPARE(page(), 0);
         swipe({760, 300}, {260, 300}); // and now it does
         QTRY_COMPARE(page(), 1);
+
+        // The power button: off and on; a long press turns it on and asks.
+        QObject *button = m_engine->singletonInstance<QObject *>("EspressoClock.System", "PowerButton");
+        panel()->setProperty("progress", 1.0);
+        QMetaObject::invokeMethod(button, "shortPressed");
+        QCOMPARE(brightness(), "0");
+        QTRY_COMPARE(panelProgress(), 0.0);
+        QMetaObject::invokeMethod(button, "shortPressed");
+        QCOMPARE(brightness(), "7");
+        QMetaObject::invokeMethod(button, "shortPressed");
+        QMetaObject::invokeMethod(button, "longPressed");
+        QCOMPARE(brightness(), "7");
+        QCOMPARE(dialogMode(), "menu");
+        QMetaObject::invokeMethod(button, "shortPressed"); // off: the menu goes
+        QCOMPARE(brightness(), "0");
+        QCOMPARE(dialogMode(), QString());
     }
 };
 

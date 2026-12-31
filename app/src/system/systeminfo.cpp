@@ -10,10 +10,11 @@
 
 namespace {
 constexpr int kRefreshMs = 5000;
+constexpr int kHotCelsius = 75;
 } // namespace
 
 SystemInfo::SystemInfo(QObject *parent)
-    : QObject(parent), m_kernel(QSysInfo::kernelVersion())
+    : QObject(parent), m_kernel(QSysInfo::kernelVersion()), m_os(QSysInfo::prettyProductName())
 {
     m_timer.setInterval(kRefreshMs);
     connect(&m_timer, &QTimer::timeout, this, &SystemInfo::refresh);
@@ -82,8 +83,35 @@ QString SystemInfo::formatUptime(qint64 seconds)
     const qint64 hours = minutes / 60;
     const qint64 days = hours / 24;
     if (days > 0)
-        return QStringLiteral("%1 d %2 h").arg(days).arg(hours % 24);
+        return QStringLiteral("%1 %2 y %3 h")
+            .arg(days).arg(days == 1 ? QStringLiteral("día") : QStringLiteral("días")).arg(hours % 24);
     if (hours > 0)
         return QStringLiteral("%1 h %2 min").arg(hours).arg(minutes % 60);
     return QStringLiteral("%1 min").arg(minutes);
+}
+
+QString SystemInfo::formatTemperature(int celsius)
+{
+    if (celsius < 0)
+        return QStringLiteral("—");
+    return QStringLiteral("%1 °C · %2").arg(celsius)
+        .arg(celsius >= kHotCelsius ? QStringLiteral("Alta") : QStringLiteral("Normal"));
+}
+
+QString SystemInfo::formatGb(double gb)
+{
+    QString number = QString::number(gb, 'f', 1);
+    if (number.endsWith(QLatin1String(".0")))
+        number.chop(2);
+    return number.replace(u'.', u',') + QStringLiteral(" GB");
+}
+
+QString SystemInfo::memoryLabel() const
+{
+    return QStringLiteral("%1 MB de %2 MB").arg(memoryUsedMb()).arg(memoryTotalMb());
+}
+
+QString SystemInfo::storageLabel() const
+{
+    return QStringLiteral("%1 de %2").arg(formatGb(m_storageUsedGb), formatGb(m_storageTotalGb));
 }
