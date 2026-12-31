@@ -51,7 +51,9 @@ Weather::Weather(QObject *parent)
                     m_forecast = forecast;
                     m_fetchedAt = at;
                     updateView();
+                    emit refreshed(true);
                 });
+        connect(m_fetcher, &WeatherFetcher::failed, this, [this] { emit refreshed(false); });
         // The place changed since the cache was written: fetch at once.
         const bool samePlace = qAbs(m_forecast.latitude - config.latitude) < kSamePlaceDegrees
             && qAbs(m_forecast.longitude - config.longitude) < kSamePlaceDegrees;
@@ -88,6 +90,7 @@ void Weather::refresh()
     }
     loadCache();
     updateView();
+    emit refreshed(m_forecast.valid);
 }
 
 QDateTime Weather::now() const

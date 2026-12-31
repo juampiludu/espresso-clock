@@ -21,10 +21,10 @@ import EspressoClock.System
 QtObject {
     id: theme
 
-    // Inputs
-    // A palette id chosen in Settings (Stage 4.7); empty = "Automático (de la foto)".
-    property string paletteChoice: ""
-    property bool night: false
+    // Inputs, both saved: to change them, write to Preferences.
+    // A palette id chosen in Settings; empty = "Automático" (the photo decides).
+    readonly property string paletteChoice: Preferences.palette
+    readonly property bool night: Preferences.night
 
     readonly property palette palette: paletteChoice !== "" ? Palettes.byId(paletteChoice)
         : Wallpaper.available || Wallpaper.hasDominant ? Palettes.pick(Wallpaper.dominant)
@@ -61,6 +61,12 @@ QtObject {
         property: "nightAmount"
         duration: theme.fadeMs
         easing.type: theme.fadeEasing
+    }
+
+    // Starting at night is not a change: no fade from the day colors.
+    Component.onCompleted: {
+        nightFade.stop()
+        nightAmount = night ? 1 : 0
     }
 
     function mix(day, night, t) {

@@ -146,6 +146,10 @@ void PhotoService::addRoutes()
         auto refused = refuse(request);
         return refused ? std::move(*refused) : setShow(request);
     });
+    m_server.route(QStringLiteral("/api/show/next"), Method::Post, this, [this](const QHttpServerRequest &request) {
+        auto refused = refuse(request);
+        return refused ? std::move(*refused) : showNext();
+    });
     m_server.route(QStringLiteral("/api/photos"), Method::Post, this, [this](const QHttpServerRequest &request) {
         auto refused = refuse(request);
         return refused ? ready(std::move(*refused)) : upload(request);
@@ -280,6 +284,14 @@ QHttpServerResponse PhotoService::setShow(const QHttpServerRequest &request)
     saveShow();
     if (!every.isUndefined() || !shuffle.isUndefined())
         copyShowToCard();
+    return state();
+}
+
+// Without another photo in the rotation, the current one stays.
+QHttpServerResponse PhotoService::showNext()
+{
+    m_show.advance(ids(), QDateTime::currentDateTimeUtc());
+    saveShow();
     return state();
 }
 

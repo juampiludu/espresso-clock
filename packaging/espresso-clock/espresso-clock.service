@@ -18,14 +18,17 @@ Environment=QT_QPA_EGLFS_HIDECURSOR=1
 EnvironmentFile=-/etc/espresso-clock/env
 # /var/cache/espresso-clock, for the weather cache (Open-Meteo's last answer).
 CacheDirectory=espresso-clock
+# /var/lib/espresso-clock, for the saved preferences.
+StateDirectory=espresso-clock
 ExecStart=/usr/bin/espresso-clock
 Restart=on-failure
 RestartSec=3
-# Back to the console when the clock stops. --job-mode=fail: during a
-# `systemctl restart` this start (which Conflicts= with us) would replace and
-# cancel the pending restart; with fail it is refused instead, and the "-"
-# ignores that refusal. A plain stop has nothing pending, so getty starts.
-ExecStopPost=-/usr/bin/systemctl --no-block --job-mode=fail start getty@tty1.service
+# Back to the console when the clock is stopped. Not after a crash: getty
+# Conflicts= with us, so starting it would cancel the restart (seen on
+# 2026-12-31). --job-mode=fail: during a `systemctl restart` this start would
+# replace and cancel the pending restart; with fail it is refused instead, and
+# the "-" ignores that refusal. A plain stop has nothing pending, so getty starts.
+ExecStopPost=-/bin/sh -c '[ "$SERVICE_RESULT" != success ] || exec systemctl --no-block --job-mode=fail start getty@tty1.service'
 
 [Install]
 WantedBy=multi-user.target

@@ -176,6 +176,11 @@ void Photos::show(const QString &id)
     change("PUT", QStringLiteral("/api/show"), {{QStringLiteral("current"), id}});
 }
 
+void Photos::showNext()
+{
+    change("POST", QStringLiteral("/api/show/next"));
+}
+
 void Photos::setRotating(const QString &id, bool rotating)
 {
     change("PATCH", QStringLiteral("/api/photos/") + id, {{QStringLiteral("rotating"), rotating}});

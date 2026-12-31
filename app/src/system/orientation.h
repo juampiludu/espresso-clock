@@ -21,7 +21,8 @@ class Orientation : public QObject
     QML_ELEMENT
     QML_SINGLETON
     Q_PROPERTY(bool available READ available CONSTANT)
-    Q_PROPERTY(bool upsideDown READ upsideDown NOTIFY upsideDownChanged)
+    // Writable to restore a locked orientation at start.
+    Q_PROPERTY(bool upsideDown READ upsideDown WRITE setUpsideDown NOTIFY upsideDownChanged)
     // Rotation lock ("Girar pantalla" off): stop reading the accelerometer
     // and keep the current orientation, as phones do.
     Q_PROPERTY(bool enabled READ enabled WRITE setEnabled NOTIFY enabledChanged)
@@ -40,6 +41,7 @@ public:
 
     bool available() const { return !m_dir.isEmpty(); }
     bool upsideDown() const { return m_upsideDown; }
+    void setUpsideDown(bool upsideDown);
     bool enabled() const { return m_enabled; }
     void setEnabled(bool enabled);
     QString vector() const { return m_vector; }

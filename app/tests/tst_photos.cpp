@@ -293,6 +293,19 @@ private slots:
         QCOMPARE(state(), now);
     }
 
+    void skipsToTheNextPhoto()
+    {
+        const QString a = add(Qt::darkRed, Qt::darkRed);
+        QCOMPARE(send("POST", "/api/show/next").json()["current"].toString(), a); // no other one
+        const QString b = add(Qt::darkBlue, Qt::darkBlue);
+        const QString c = add(Qt::darkGreen, Qt::darkGreen);
+        QCOMPARE(send("PATCH", "/api/photos/" + b, R"({"rotating":false})").status, 200);
+        QCOMPARE(send("POST", "/api/show/next").json()["current"].toString(), c); // b is out
+        QCOMPARE(send("POST", "/api/show/next").json()["current"].toString(), a);
+        QCOMPARE(send("POST", "/api/show/next", {}, "https://example.com").status, 403);
+        QCOMPARE(state()["current"].toString(), a);
+    }
+
     void deletes()
     {
         const QString a = add(Qt::darkRed, Qt::darkRed);

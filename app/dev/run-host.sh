@@ -22,5 +22,6 @@ cp -r "$here/sysfs" "$repo/build/dev-sysfs"
 ESPRESSO_SYSFS_ROOT="$repo/build/dev-sysfs" \
 ESPRESSO_WEATHER_FILE="${ESPRESSO_WEATHER_FILE:-$repo/build/dev-weather.json}" \
 ESPRESSO_PHOTOS="${ESPRESSO_PHOTOS:-$repo/build/dev-photos}" \
+ESPRESSO_PREFERENCES="${ESPRESSO_PREFERENCES:-$repo/build/dev-preferences.json}" \
 ESPRESSO_DRY_POWER=1 \
 	exec "$build/src/app/espresso-clock"

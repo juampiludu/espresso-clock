@@ -7,6 +7,7 @@
 #include "network.h"
 #include "orientation.h"
 #include "photostore.h"
+#include "preferences.h"
 #include "slideshow.h"
 #include "systeminfo.h"
 #include "openmeteo.h"
@@ -19,7 +20,10 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImage>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QPainter>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -57,6 +61,28 @@ QDateTime at(const char *iso)
     const QDateTime wall = QDateTime::fromString(QLatin1StringView(iso), Qt::ISODate);
     return QDateTime(wall.date(), wall.time(), QTimeZone::fromSecondsAheadOfUtc(-3 * 3600));
 }
+
+// A preferences file of its own for one test, through the environment.
+struct PreferencesFile {
+    QTemporaryDir dir;
+    // In a folder that does not exist yet, as on the first run.
+    QString path = dir.filePath("state/preferences.json");
+
+    PreferencesFile() { qputenv("ESPRESSO_PREFERENCES", QFile::encodeName(path)); }
+    ~PreferencesFile() { qunsetenv("ESPRESSO_PREFERENCES"); }
+    void write(const QByteArray &contents) const
+    {
+        QDir().mkpath(QFileInfo(path).path());
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(contents);
+    }
+    QJsonObject json() const
+    {
+        QFile file(path);
+        return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject();
+    }
+};
 
 // Answers every HTTP request with 'status' and 'body', then closes.
 class FakeServer : public QTcpServer
@@ -651,6 +677,44 @@ private slots:
         QCOMPARE(Backlight::clampLevel(3, 0), 1);   // no device: harmless
     }
 
+    void backlightTurnsOffAndBackOn()
+    {
+        QTemporaryDir root;
+        const QString device = root.filePath("class/backlight/panel");
+        QVERIFY(QDir().mkpath(device));
+        const auto put = [&](const char *name, const QByteArray &value) {
+            QFile file(device + '/' + name);
+            return file.open(QIODevice::WriteOnly) && file.write(value) == value.size();
+        };
+        const auto brightness = [&] {
+            QFile file(device + "/brightness");
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        QVERIFY(put("max_brightness", "7") && put("brightness", "5"));
+        qputenv("ESPRESSO_SYSFS_ROOT", QFile::encodeName(root.path()));
+        const auto restore = qScopeGuard([] { qunsetenv("ESPRESSO_SYSFS_ROOT"); });
+        {
+            Backlight light;
+            QVERIFY(light.isOn());
+            light.setOn(false);
+            QCOMPARE(brightness(), "0");
+            QCOMPARE(light.level(), 5); // remembered
+            light.setOn(true);
+            QCOMPARE(brightness(), "5");
+            light.setOn(false);
+            light.setLevel(5); // the same level still turns it on
+            QVERIFY(light.isOn());
+            QCOMPARE(brightness(), "5");
+            light.setOn(false);
+        }
+        QCOMPARE(brightness(), "5"); // closing the app leaves the light on
+
+        QVERIFY(put("brightness", "0")); // the app died with the screen off
+        const Backlight again;
+        QCOMPARE(brightness(), "4");
+        QVERIFY(again.isOn());
+    }
+
     void orientationAxis()
     {
         const Orientation::Axis ym = Orientation::parseAxis(QStringLiteral("y-"));
@@ -766,6 +830,108 @@ private slots:
 
         show(QString());
         QTRY_VERIFY(!wallpaper.available());
+    }
+
+    // ---- Preferences: every test gets its own file, in a new folder --------
+
+    void preferencesDefaults()
+    {
+        PreferencesFile file;
+        const Preferences preferences;
+        QCOMPARE(preferences.palette(), QString());
+        QVERIFY(!preferences.night());
+        QVERIFY(preferences.autoRotate());
+        QVERIFY(!preferences.lockedUpsideDown());
+    }
+
+    void preferencesSurviveARestart()
+    {
+        PreferencesFile file;
+        {
+            Preferences preferences;
+            QSignalSpy night(&preferences, &Preferences::nightChanged);
+            preferences.setNight(true);
+            preferences.setNight(true); // not a change
+            QCOMPARE(night.size(), 1);
+            preferences.setPalette("rosa");
+            preferences.setAutoRotate(false);
+            preferences.setLockedUpsideDown(true);
+        } // closing the app writes at once
+        const Preferences again;
+        QVERIFY(again.night());
+        QCOMPARE(again.palette(), "rosa");
+        QVERIFY(!again.autoRotate());
+        QVERIFY(again.lockedUpsideDown());
+    }
+
+    void preferencesAreWrittenOnceAfterTheLastChange()
+    {
+        PreferencesFile file;
+        Preferences preferences;
+        for (int i = 0; i < 5; ++i)
+            preferences.setNight(!preferences.night());
+        QVERIFY(!QFile::exists(file.path)); // still waiting
+        QTRY_VERIFY(QFile::exists(file.path));
+        // Only what changed: the other defaults are not frozen in the file.
+        QCOMPARE(file.json(), QJsonObject({{"night", true}}));
+    }
+
+    void preferencesIgnoreBadFiles_data()
+    {
+        QTest::addColumn<QByteArray>("contents");
+        QTest::newRow("empty") << QByteArray();
+        QTest::newRow("cut short") << QByteArray(R"({"night": tr)");
+        QTest::newRow("not an object") << QByteArray("[1, 2]");
+        QTest::newRow("wrong types") << QByteArray(R"({"night": "yes", "autoRotate": 0, "palette": 7})");
+        QTest::newRow("unknown palette") << QByteArray(R"({"palette": "fucsia"})");
+    }
+    void preferencesIgnoreBadFiles()
+    {
+        QFETCH(QByteArray, contents);
+        PreferencesFile file;
+        file.write(contents);
+        Preferences preferences;
+        QCOMPARE(preferences.palette(), QString());
+        QVERIFY(!preferences.night());
+        QVERIFY(preferences.autoRotate());
+        // And the file is usable again after the next change.
+        preferences.setNight(true);
+        QTRY_VERIFY(file.json()["night"].toBool());
+    }
+
+    void preferencesKeepUnknownKeys()
+    {
+        PreferencesFile file;
+        file.write(R"({"fromTheFuture": 42, "night": true})");
+        {
+            Preferences preferences;
+            preferences.setNight(false);
+        }
+        QCOMPARE(file.json(), QJsonObject({{"fromTheFuture", 42}, {"night", false}}));
+    }
+
+    void preferencesRejectAnUnknownPalette()
+    {
+        PreferencesFile file;
+        Preferences preferences;
+        preferences.setPalette("ambar");
+        preferences.setPalette("fucsia");
+        QCOMPARE(preferences.palette(), "ambar");
+        preferences.setPalette(QString()); // back to automatic
+        QCOMPARE(preferences.palette(), QString());
+    }
+
+    void nightFromTheEnvironmentIsNotSaved()
+    {
+        PreferencesFile file;
+        qputenv("ESPRESSO_NIGHT", "1");
+        {
+            Preferences preferences;
+            QVERIFY(preferences.night());
+            preferences.setPalette("azul");
+        }
+        qunsetenv("ESPRESSO_NIGHT");
+        QCOMPARE(file.json(), QJsonObject({{"palette", "azul"}}));
     }
 };
 

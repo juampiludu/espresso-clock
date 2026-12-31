@@ -30,4 +30,4 @@ add_test(NAME tst_app COMMAND tst_app)
 # No sysfs, weather or wallpaper: the backends report "not available"
 # (and the weather never goes to the network).
 set_tests_properties(tst_app PROPERTIES ENVIRONMENT
-    "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;ESPRESSO_SYSFS_ROOT=/nonexistent;ESPRESSO_WEATHER_FILE=/nonexistent;ESPRESSO_WEATHER_URL=off;ESPRESSO_WALLPAPER=/nonexistent;ESPRESSO_PHOTOS=/nonexistent;ESPRESSO_DRY_POWER=1")
+    "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;ESPRESSO_SYSFS_ROOT=/nonexistent;ESPRESSO_WEATHER_FILE=/nonexistent;ESPRESSO_WEATHER_URL=off;ESPRESSO_WALLPAPER=/nonexistent;ESPRESSO_PHOTOS=/nonexistent;ESPRESSO_PREFERENCES=/nonexistent/preferences.json;ESPRESSO_DRY_POWER=1")

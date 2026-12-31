@@ -192,11 +192,12 @@ Item {
                     target: Photos
                     function onChanged() { show.photo = Photos.photo(Photos.current) }
                 }
-                // Minutes left, counted again every minute.
+                // Minutes left, counted again every minute. Rounded down: `now`
+                // is the start of the minute, up to 59 s behind.
                 function nextChange(now) {
                     if (isNaN(Photos.next.getTime()))
                         return "No cambia"
-                    const minutes = Math.max(1, Math.ceil((Photos.next - now) / 60000))
+                    const minutes = Math.max(1, Math.floor((Photos.next - now) / 60000))
                     return "Cambia en " + (minutes < 60 ? minutes + " min" : Math.round(minutes / 60) + " h")
                 }
 

@@ -149,6 +149,25 @@ private:
         QTest::touchEvent(m_window, m_touch).release(0, to, m_window);
     }
 
+    void startApp()
+    {
+        m_engine = new QQmlApplicationEngine;
+        addImageProviders(*m_engine);
+        m_engine->loadFromModule("EspressoClock", "Main");
+        QVERIFY(!m_engine->rootObjects().isEmpty());
+        m_window = qobject_cast<QQuickWindow *>(m_engine->rootObjects().constFirst());
+        QVERIFY(m_window);
+        QVERIFY(QTest::qWaitForWindowExposed(m_window));
+    }
+    // Destroys the singletons too, as when the app closes.
+    void stopApp()
+    {
+        delete m_engine;
+        m_engine = nullptr;
+        m_window = nullptr;
+    }
+    QObject *theme() const { return m_engine->singletonInstance<QObject *>("EspressoClock.Ui", "Theme"); }
+
 private slots:
     void init()
     {
@@ -161,22 +180,16 @@ private slots:
         qputenv("ESPRESSO_PHOTOS", QFile::encodeName(library));
         qputenv("ESPRESSO_PHOTOS_URL", "http://127.0.0.1:" + QByteArray::number(m_photos->port()));
         qputenv("ESPRESSO_DRY_POWER", "1"); // Power only logs what it would do
+        QFile::remove(m_run.filePath("preferences.json"));
+        qputenv("ESPRESSO_PREFERENCES", QFile::encodeName(m_run.filePath("preferences.json")));
         m_touch = QTest::createTouchDevice();
-        m_engine = new QQmlApplicationEngine;
-        addImageProviders(*m_engine);
-        m_engine->loadFromModule("EspressoClock", "Main");
-        QVERIFY(!m_engine->rootObjects().isEmpty());
-        m_window = qobject_cast<QQuickWindow *>(m_engine->rootObjects().constFirst());
-        QVERIFY(m_window);
-        QVERIFY(QTest::qWaitForWindowExposed(m_window));
+        startApp();
         QCOMPARE(page(), 0);
     }
 
     void cleanup()
     {
-        delete m_engine;
-        m_engine = nullptr;
-        m_window = nullptr;
+        stopApp();
         m_photos.reset();
     }
 
@@ -470,6 +483,125 @@ private slots:
         QTRY_COMPARE(photo->property("back").value<QQuickItem *>()->property("source").toUrl(), QUrl());
         QCOMPARE(photo->property("shown").value<QQuickItem *>()->property("source").toUrl(),
                  photo->property("source").toUrl());
+    }
+
+    // Preferences (4.7): what the user chose is still there after a restart.
+    void nightModeSurvivesARestart()
+    {
+        QCOMPARE(theme()->property("nightAmount").toReal(), 0.0);
+        panel()->setProperty("progress", 1.0);
+        tapItem("nightToggle");
+        QTRY_COMPARE(theme()->property("nightAmount").toReal(), 1.0);
+
+        stopApp();
+        startApp();
+        // Dark from the first frame, not fading in from the day colors.
+        QCOMPARE(theme()->property("nightAmount").toReal(), 1.0);
+    }
+
+    void aFixedPaletteSurvivesARestart()
+    {
+        QObject *preferences = m_engine->singletonInstance<QObject *>("EspressoClock.System", "Preferences");
+        QVERIFY(preferences);
+        const QColor automatic = theme()->property("accent").value<QColor>();
+        preferences->setProperty("palette", "rosa");
+        const QColor rosa("#FEA6C4");
+        QTRY_COMPARE(theme()->property("accent").value<QColor>(), rosa);
+        QVERIFY(automatic != rosa);
+
+        stopApp();
+        startApp();
+        QCOMPARE(theme()->property("accent").value<QColor>(), rosa);
+    }
+
+    void aLockedUpsideDownScreenStaysThatWay()
+    {
+        stopApp();
+        QFile file(m_run.filePath("preferences.json"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(R"({"autoRotate": false, "lockedUpsideDown": true})");
+        file.close();
+        startApp();
+        const auto *screen = m_window->findChild<QQuickItem *>(QStringLiteral("screen"));
+        QVERIFY(screen);
+        QTRY_COMPARE(screen->rotation(), 180.0);
+    }
+
+    // The quick panel's round buttons (4.7)
+    void theNextPhotoFromThePanel()
+    {
+        panel()->setProperty("progress", 1.0);
+        const QQuickItem *button = findItem(m_window->contentItem(), "nextPhoto");
+        QVERIFY(button);
+        QTRY_COMPARE(button->property("subtitle").toString(), "Sin fotos");
+        QVERIFY(!button->isEnabled());
+
+        const QStringList ids = openPhotos(2);
+        m_window->setProperty("appId", QString());
+        QTRY_COMPARE(panelProgress(), 0.0);
+        panel()->setProperty("progress", 1.0);
+        QTRY_VERIFY(button->isEnabled());
+        // Clock.now is the start of the minute: up to 59 s behind.
+        const QObject *photos = m_engine->singletonInstance<QObject *>("EspressoClock.System", "Photos");
+        const QDateTime next = photos->property("next").toDateTime();
+        const auto label = [&](int secondsBefore) {
+            QVariant text;
+            QMetaObject::invokeMethod(panel(), "nextPhotoIn", Q_RETURN_ARG(QVariant, text),
+                                      Q_ARG(QVariant, next.addSecs(-secondsBefore)));
+            return text.toString();
+        };
+        QCOMPARE(label(30 * 60 + 59), "En 30 min");
+        QCOMPARE(label(30 * 60), "En 30 min");
+        QCOMPARE(label(20), "En 1 min");
+        QVERIFY(button->property("subtitle").toString().startsWith("En "));
+        tapItem("nextPhoto");
+        QTRY_COMPARE(slideshow().current, ids[1]);
+    }
+
+    void photosOpenFromThePanel()
+    {
+        openPhotos(3);
+        for (int i = 0; i < 5; ++i) {
+            m_window->setProperty("appId", QString());
+            QMetaObject::invokeMethod(panel(), "open"); // replaces a closing animation
+            QTRY_COMPARE(panelProgress(), 1.0);
+            tapItem("photosPill");
+            QTRY_COMPARE(appId(), "fotos");
+            QTRY_COMPARE(panelProgress(), 0.0);
+            QTRY_VERIFY(shows("photosBack"));
+        }
+    }
+
+    void aTouchOnlyWakesTheScreen()
+    {
+        stopApp();
+        const QString device = m_run.filePath("sys/class/backlight/panel");
+        QVERIFY(QDir().mkpath(device));
+        for (const char *name : {"max_brightness", "brightness"}) {
+            QFile file(device + '/' + name);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("7");
+        }
+        const auto brightness = [&] {
+            QFile file(device + "/brightness");
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        const QByteArray before = qgetenv("ESPRESSO_SYSFS_ROOT");
+        qputenv("ESPRESSO_SYSFS_ROOT", QFile::encodeName(m_run.filePath("sys")));
+        startApp();
+        qputenv("ESPRESSO_SYSFS_ROOT", before);
+
+        panel()->setProperty("progress", 1.0);
+        tapItem("screenOff");
+        QTRY_COMPARE(brightness(), "0");
+        QTRY_COMPARE(panelProgress(), 0.0);
+
+        swipe({760, 300}, {260, 300}); // it would change the page
+        QCOMPARE(brightness(), "7");
+        QTest::qWait(500);
+        QCOMPARE(page(), 0);
+        swipe({760, 300}, {260, 300}); // and now it does
+        QTRY_COMPARE(page(), 1);
     }
 };
 

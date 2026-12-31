@@ -88,6 +88,7 @@ public:
     Q_INVOKABLE QVariantMap photo(const QString &id) const;
 
     Q_INVOKABLE void show(const QString &id);
+    Q_INVOKABLE void showNext(); // the one the slideshow would pick, now
     Q_INVOKABLE void setRotating(const QString &id, bool rotating);
     Q_INVOKABLE void setEvery(int minutes);
     Q_INVOKABLE void setShuffle(bool shuffle);

@@ -58,6 +58,14 @@ void Orientation::setEnabled(bool enabled)
     emit enabledChanged();
 }
 
+void Orientation::setUpsideDown(bool upsideDown)
+{
+    if (upsideDown == m_upsideDown)
+        return;
+    m_upsideDown = upsideDown;
+    emit upsideDownChanged();
+}
+
 void Orientation::sample()
 {
     double g[3] = {0, 0, 0};
@@ -79,11 +87,8 @@ void Orientation::sample()
     }
     m_streak = reading == m_candidate ? m_streak + 1 : 1;
     m_candidate = reading;
-    const bool upsideDown = reading == UpsideDown;
-    if (m_streak >= kStableSamples && upsideDown != m_upsideDown) {
-        m_upsideDown = upsideDown;
-        emit upsideDownChanged();
-    }
+    if (m_streak >= kStableSamples)
+        setUpsideDown(reading == UpsideDown);
 }
 
 Orientation::Axis Orientation::parseAxis(const QString &spec)

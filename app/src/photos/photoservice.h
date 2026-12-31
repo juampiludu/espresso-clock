@@ -71,6 +71,7 @@ private:
     // `done` runs after a change that worked, here.
     QFuture<Response> changeLibrary(const Change &change, const std::function<void()> &done);
     Response setShow(const QHttpServerRequest &request);
+    Response showNext();
     Response state() const;
     QJsonObject describe(const PhotoStore::Photo &photo) const;
     Response picture(const QString &id, int rev, const QString &kind) const;

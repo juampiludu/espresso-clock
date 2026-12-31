@@ -8,7 +8,8 @@
 //   - an app screen, over the pages, when an app is open (Apps tab);
 //   - the status bar on top and the tab bar at the bottom;
 //   - the quick panel, pulled down from the top edge;
-//   - the discharge notice, over the status bar (hidden while the panel is open).
+//   - the discharge notice, over the status bar (hidden while the panel is open);
+//   - while the screen is off, a layer that wakes it with a touch.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -21,7 +22,6 @@ Window {
 
     // Set from C++ (main.cpp) for development and screenshots.
     property int initialPage: 0
-    property bool startNight: false
     property bool startPanel: false
     property string startApp: ""
     property bool startNotice: false
@@ -56,7 +56,8 @@ Window {
     }
 
     Component.onCompleted: {
-        Theme.night = startNight
+        if (!Preferences.autoRotate)
+            Orientation.upsideDown = Preferences.lockedUpsideDown
         pager.positionViewAtIndex(initialPage, ListView.Beginning)
         pager.currentIndex = initialPage
         if (startApp !== "") {
@@ -86,11 +87,18 @@ Window {
         value: pager.currentIndex === 3 || panel.isOpen || root.appId === "sistema"
     }
 
-    // The photo library is followed only while its screen is open.
+    // With the rotation locked, the accelerometer is not read at all.
+    Binding {
+        target: Orientation
+        property: "enabled"
+        value: Preferences.autoRotate
+    }
+
+    // The photo library is followed only while something shows it.
     Binding {
         target: Photos
         property: "active"
-        value: root.appId === "fotos"
+        value: root.appId === "fotos" || panel.isOpen
     }
 
     // NetworkManager says when WiFi comes back: the weather retries at once
@@ -297,6 +305,14 @@ Window {
             anchors.top: parent.top
             anchors.topMargin: 12
             covered: panel.progress > 0
+        }
+
+        // The screen is off (Backlight): the first touch only turns it on. It
+        // is taken until the finger lifts, so it presses nothing underneath.
+        MouseArea {
+            anchors.fill: parent
+            enabled: !Backlight.on || pressed
+            onPressed: Backlight.on = true
         }
     }
 }

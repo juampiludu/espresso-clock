@@ -42,6 +42,6 @@ Item {
     }
 
     TapHandler {
-        onLongPressed: Theme.night = !Theme.night
+        onLongPressed: Preferences.night = !Preferences.night
     }
 }

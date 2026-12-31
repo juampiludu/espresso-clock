@@ -16,6 +16,7 @@ qt_add_qml_module(espresso_system
         backlight.h backlight.cpp
         orientation.h orientation.cpp
         power.h power.cpp
+        preferences.h preferences.cpp
         network.h network.cpp
         systeminfo.h systeminfo.cpp
         sysfsutil.h

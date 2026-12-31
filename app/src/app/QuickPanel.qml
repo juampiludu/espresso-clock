@@ -2,11 +2,12 @@
 //
 // The quick panel, as in the v2 design (One UI 9 style), pulled down from the
 // top edge over everything else:
-//   left:  Wi-Fi and battery pills, and a group of round toggles;
+//   left:  Wi-Fi and battery pills, and a group of round buttons, each with
+//          its name and its state;
 //   right: brightness and night mode, power, shortcuts.
 // The power buttons open PowerDialog, which asks before doing anything.
-// White-ish (the accent) means active, translucent means inactive. Toggles
-// that a later stage provides are shown dimmed and do nothing yet.
+// White-ish (the accent) means active, translucent means inactive. Only what
+// works is here (user, 2026-12-31): a control arrives with its feature.
 //
 // `progress` goes 0 (closed) .. 1 (open). Dragging the top strip down (or
 // tapping it) opens the panel; dragging it up or tapping the bottom handle
@@ -30,6 +31,30 @@ Item {
     function close() { settle.to = 0; settle.restart(); powerDialog.cancel() }
     // Opens a power dialog: apagar, reiniciar or avanzado (see PowerDialog).
     function askPower(mode) { powerDialog.show(mode) }
+
+    // When the photo changes by itself, or why it cannot be changed. Rounded
+    // down: `now` is the start of the minute, up to 59 s behind.
+    function nextPhotoIn(now) {
+        if (Photos.status !== Photos.Ready)
+            return Photos.status === Photos.Offline ? "No disponible" : ""
+        if (Photos.rotating < 2)
+            return Photos.count === 0 ? "Sin fotos" : "No hay otra"
+        if (isNaN(Photos.next.getTime()))
+            return "Cambiar"
+        const minutes = Math.max(1, Math.floor((Photos.next - now) / 60000))
+        return "En " + (minutes < 60 ? minutes + " min" : Math.round(minutes / 60) + " h")
+    }
+
+    // What the last tap on Clima did; forgotten when the panel closes.
+    property string weatherNote: ""
+    onIsOpenChanged: if (!isOpen) weatherNote = ""
+    Connections {
+        target: Weather
+        function onRefreshed(ok) {
+            if (panel.weatherNote !== "")
+                panel.weatherNote = ok ? "Actualizado" : "No se pudo"
+        }
+    }
 
     NumberAnimation {
         id: settle
@@ -161,7 +186,7 @@ Item {
             spacing: 18
             readonly property real columnWidth: (width - spacing) / 2
 
-            // Left: connectivity, battery and the toggles.
+            // Left: connectivity, battery and the round buttons.
             Column {
                 width: columns.columnWidth
                 anchors.verticalCenter: parent.verticalCenter
@@ -192,44 +217,59 @@ Item {
 
                 Card {
                     width: parent.width
-                    height: 186
+                    height: 182 // ends level with the right column
                     radius: 40
-                    Grid {
+                    Row {
+                        id: buttons
                         anchors.centerIn: parent
-                        columns: 4
-                        rowSpacing: 16
-                        columnSpacing: (parent.width - 40 - 4 * 66) / 3
+                        width: parent.width - 32
 
-                        // Live: rotation lock and weather refresh.
-                        IconButton {
+                        LabeledButton {
+                            objectName: "rotateToggle"
+                            width: buttons.width / 4
                             icon: "rotate"
-                            size: 66
+                            title: "Rotación"
+                            subtitle: !Orientation.available ? "No disponible"
+                                      : Preferences.autoRotate ? "Automática" : "Bloqueada"
                             enabled: Orientation.available
-                            highlighted: Orientation.enabled
-                            onClicked: Orientation.enabled = !Orientation.enabled
+                            highlighted: Preferences.autoRotate
+                            onClicked: {
+                                // A lock keeps the screen as it is now, also after a restart.
+                                Preferences.lockedUpsideDown = Orientation.upsideDown
+                                Preferences.autoRotate = !Preferences.autoRotate
+                            }
                         }
-                        // Always-on and power saving: Stage 4.9.
-                        IconButton { icon: "clock"; size: 66; enabled: false; highlighted: true }
-                        IconButton { icon: "saver"; size: 66; enabled: false }
-                        // Photo slideshow: Stage 4.6.
-                        IconButton { icon: "image"; size: 66; enabled: false }
-                        IconButton {
+                        LabeledButton {
+                            objectName: "nextPhoto"
+                            width: buttons.width / 4
+                            icon: "next-photo"
+                            title: "Sig. foto"
+                            subtitle: panel.nextPhotoIn(Clock.now)
+                            enabled: Photos.status === Photos.Ready && Photos.rotating > 1
+                            onClicked: Photos.showNext()
+                        }
+                        LabeledButton {
+                            objectName: "refreshWeather"
+                            width: buttons.width / 4
                             icon: "weather"
-                            size: 66
-                            onClicked: Weather.refresh()
+                            title: "Clima"
+                            subtitle: panel.weatherNote || "Actualizar"
+                            onClicked: {
+                                panel.weatherNote = "Actualizando…"
+                                Weather.refresh()
+                            }
                         }
-                        // Touch lock: later.
-                        IconButton { icon: "lock"; size: 66; enabled: false }
-                        // Keyboard and terminal: Stage 4.8 (they open their placeholders).
-                        IconButton {
-                            icon: "keyboard"
-                            size: 66
-                            onClicked: panel.appRequested("teclado", "Teclado", "keyboard")
-                        }
-                        IconButton {
-                            icon: "terminal"
-                            size: 66
-                            onClicked: panel.appRequested("terminal", "Terminal", "terminal")
+                        LabeledButton {
+                            objectName: "screenOff"
+                            width: buttons.width / 4
+                            icon: "screen-off"
+                            title: "Pantalla"
+                            subtitle: Backlight.available ? "Apagar" : "No disponible"
+                            enabled: Backlight.available
+                            onClicked: {
+                                panel.close() // the touch that wakes it finds the clock
+                                Backlight.on = false
+                            }
                         }
                     }
                 }
@@ -257,7 +297,8 @@ Item {
                         icon: "moon"
                         size: 76
                         highlighted: Theme.night
-                        onClicked: Theme.night = !Theme.night
+                        objectName: "nightToggle"
+                        onClicked: Preferences.night = !Preferences.night
                     }
                 }
 
@@ -284,7 +325,7 @@ Item {
                         Text {
                             width: parent.width
                             elide: Text.ElideRight
-                            text: Power.available ? "Apagar o reiniciar la tablet" : "logind no disponible"
+                            text: Power.available ? "Apagar o reiniciar" : "No disponible"
                             color: Theme.inkSoft
                             font.family: Theme.fontFamily
                             font.pixelSize: Theme.textXs
@@ -323,9 +364,11 @@ Item {
                     spacing: 14
                     InfoPill {
                         width: (parent.width - parent.spacing) / 2
+                        objectName: "photosPill"
                         icon: "image"
                         title: "Fondos y fotos"
-                        subtitle: "Etapa 4.6"
+                        subtitle: Photos.status !== Photos.Ready ? ""
+                                  : Photos.count === 1 ? "1 foto" : Photos.count + " fotos"
                         deepCircle: true
                         onClicked: panel.appRequested("fotos", "Fondos y fotos", "image")
                     }

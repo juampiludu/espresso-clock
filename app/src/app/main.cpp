@@ -27,7 +27,7 @@ int main(int argc, char *argv[])
 
     // Development switches (also used to take screenshots on the PC):
     //   ESPRESSO_PAGE=<n>      start on page n
-    //   ESPRESSO_NIGHT=1       start in night mode
+    //   ESPRESSO_NIGHT=0|1     night mode for this run, not saved (Preferences)
     //   ESPRESSO_PANEL=1       start with the quick panel open
     //   ESPRESSO_APP=<id>      start with an app open: sistema, or fotos and one
     //                          of its views (fotos:foto, borrar, agregar)
@@ -37,7 +37,6 @@ int main(int argc, char *argv[])
     //   ESPRESSO_SEED=#rrggbb  pretend the photo suggests this color (Wallpaper)
     engine.setInitialProperties({
         {QStringLiteral("initialPage"), qEnvironmentVariableIntValue("ESPRESSO_PAGE")},
-        {QStringLiteral("startNight"), qEnvironmentVariableIntValue("ESPRESSO_NIGHT") != 0},
         {QStringLiteral("startPanel"), qEnvironmentVariableIntValue("ESPRESSO_PANEL") != 0},
         {QStringLiteral("startApp"), qEnvironmentVariable("ESPRESSO_APP")},
         {QStringLiteral("startNotice"), qEnvironmentVariableIntValue("ESPRESSO_NOTICE") != 0},

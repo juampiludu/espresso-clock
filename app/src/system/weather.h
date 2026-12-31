@@ -126,6 +126,7 @@ public:
 
 signals:
     void changed();
+    void refreshed(bool ok); // a fetch ended, asked for or not
     void onlineChanged();
 
 private:
