@@ -4,14 +4,16 @@
 #   pmbootstrap build --arch armv7 --src=$PWD/app espresso-clock
 pkgname=espresso-clock
 pkgver=0.1.0
-pkgrel=9
+pkgrel=12
 pkgdesc="Always-on clock for the Galaxy Tab 2 7.0 (Qt 6 Quick on the SGX540), with its photo service"
 url="https://github.com/juampiludu/espresso-clock"
 arch="armv7"
 license="MIT AND OFL-1.1 AND LGPL-3.0-only"
 # ca-certificates-bundle: the weather comes over HTTPS (Qt uses OpenSSL).
 depends="avahi ca-certificates-bundle font-inter mesa-sgx pvr-musl-compat qt6-qtdeclarative qt6-qtsvg ti-sgx-um"
-makedepends="cmake qt6-qtbase-dev qt6-qtdeclarative-dev qt6-qthttpserver-dev qt6-qtshadertools-dev qt6-qtsvg-dev samurai"
+makedepends="cmake linux-headers qt6-qtbase-dev qt6-qtdeclarative-dev qt6-qthttpserver-dev qt6-qtshadertools-dev qt6-qtsvg-dev samurai"
+# The tests name time zones.
+checkdepends="tzdata"
 source="espresso-clock.service eglfs.json 80-espresso-clock-app.preset
 	espresso-photos.service espresso-photos.sysusers 60_espresso-photos.nft
 	espresso-photos-card.service media-espresso.mount"
