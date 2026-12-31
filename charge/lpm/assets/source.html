@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=Outfit:wght@100..900&display=swap">
 <style>
 body { margin: 0; background: transparent; }
-.cell { position: absolute; width: 400px; height: 200px; }
+.cell { position: absolute; width: 500px; height: 200px; }
 .digit { font-family: Outfit; font-weight: 500; font-size: 112px; line-height: 1; letter-spacing: -2px; color: #fff; display: inline-block; }
 .pdigit { font-family: Outfit; font-weight: 500; font-size: 84px; line-height: 1; letter-spacing: -1px; color: #fff; display: inline-block; }
 .pct { font-family: Outfit; font-weight: 500; font-size: 52px; line-height: 1; color: #fff; display: inline-block; }
@@ -23,7 +23,7 @@ pre { display: none; }
 <div id="cells"></div>
 <pre id="metrics"></pre>
 <script>
-const W = 420, H = 220, COLS = 6;
+const W = 520, H = 220, COLS = 6;
 const icons = {
   bolt: '<svg width="52" height="52" viewBox="0 0 24 24" fill="currentColor"><path d="M13.6 2.5 5.4 13.4h5.4l-1.4 8.1 8.2-10.9h-5.4z"/></svg>',
   plug: '<svg width="50" height="50" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3v4.5M15 3v4.5"/><path d="M6.5 7.5h11v3.5a5.5 5.5 0 0 1-11 0z"/><path d="M12 16.5V21"/></svg>',
@@ -42,10 +42,9 @@ assets.push({ name: 'percent', html: '<span class="pct">%</span>', glyph: true }
 for (const [n, svg] of Object.entries(icons)) assets.push({ name: 'icon_' + n, html: `<div class="circle">${svg}</div>` });
 // The line under the pill: whole labels, and the pieces of the time to full.
 const labels = {
-  fast: 'Carga rápida', slow: 'Carga lenta', draining: 'Se descarga con el cargador',
-  full: 'Batería llena', temp: 'En pausa por temperatura', almost: 'Casi completa',
-  almost_slow: 'Carga lenta · casi completa',
-  eta: 'Completa en ', eta_slow: 'Carga lenta · completa en ',
+  fast: 'Cargando', slow: 'Cargando lentamente', draining: 'No está cargando',
+  full: 'Completa', temp: 'Carga en pausa por la temperatura', almost: 'Casi completa',
+  eta: 'Completa en ',
   h: ' h', h_gap: ' h ', min: ' min',
 };
 for (const [k, t] of Object.entries(labels)) assets.push({ name: 'label_' + k, html: `<span class="label">${t}</span>`, glyph: true });

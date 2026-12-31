@@ -49,10 +49,10 @@ int main()
     CHECK(joined(line(PowerState::ChargingFast, 40, 68)) ==
           "label_eta ldigit_1 label_h_gap ldigit_1 ldigit_0 label_min");  // 1 h 10 min
     CHECK(joined(line(PowerState::ChargingSlow, 34, 319)) ==
-          "label_eta_slow ldigit_5 label_h_gap ldigit_2 ldigit_0 label_min");
+          "label_eta ldigit_5 label_h_gap ldigit_2 ldigit_0 label_min");
     CHECK(joined(line(PowerState::ChargingFast, 20, 179)) == "label_eta ldigit_3 label_h");
     CHECK(joined(line(PowerState::ChargingFast, 99, 4)) == "label_almost");
-    CHECK(joined(line(PowerState::ChargingSlow, 80, 0)) == "label_almost_slow");
+    CHECK(joined(line(PowerState::ChargingSlow, 80, 0)) == "label_almost");
     CHECK(joined(line(PowerState::ChargingFast, 12, -1)) == "label_fast");  // no estimate yet
     // Never a time while not charging, whatever the number says.
     CHECK(joined(line(PowerState::DrainingOnCable, 41, 30)) == "label_draining");
@@ -82,6 +82,21 @@ int main()
             for (int m : {-1, 45, 600})
                 lpm::draw_charger_screen(c, assets, {cap, static_cast<PowerState>(st), m, 23, 59});
     lpm::draw_charger_screen(c, assets, {50, PowerState::ChargingFast, 30, -1, -1});  // no clock
+
+    // The gradient belongs to the pill, not to the fill: the same column has
+    // the same color at any charge. The number is white at any charge.
+    const auto at = [&](int x, int y) { return px[size_t(y) * 1024 + size_t(x)]; };
+    const auto white = [&] {  // inside the pill, right of the circle
+        return std::count(px.begin() + 300 * 1024, px.begin() + 390 * 1024, 0xFFFFFFu);
+    };
+    lpm::draw_charger_screen(c, assets, {60, PowerState::ChargingFast, 30, 12, 0});
+    const uint32_t dark = at(412, 404), empty = at(712, 404);
+    const auto ink = white();
+    lpm::draw_charger_screen(c, assets, {98, PowerState::ChargingFast, 30, 12, 0});
+    CHECK(at(412, 404) == dark);
+    CHECK(empty == 0x24272C && at(712, 404) != empty);
+    CHECK((at(712, 404) >> 8 & 0xFF) > (dark >> 8 & 0xFF) + 60);  // lighter to the right
+    CHECK(ink > 1500 && white() > 1500);
 
     // The splash: the logo centred on black (only in builds that carry it;
     // a stride wider than the width, as fbdev may have, stays untouched).

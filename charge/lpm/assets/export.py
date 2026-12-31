@@ -51,6 +51,8 @@ def main():
         box = cell.getbbox()
         if not box:
             sys.exit(f"{name}: empty")
+        if box[2] == cell.width or box[3] == cell.height:
+            sys.exit(f"{name}: does not fit its cell (W, H in source.html)")
         mask = cell.crop(box)
         mask.save(os.path.join(HERE, name + ".png"), optimize=True)
         rows.append((name, mask.width, mask.height, box[0], box[1],
