@@ -4,15 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#24224a">
-<title>Fotos del reloj</title>
+<title>Reloj</title>
 <link rel="icon" href="/icon.svg">
 <link rel="stylesheet" href="/style.css">
 <script src="/app.js" defer></script>
+<script src="/calendar.js" defer></script>
 </head>
 <body>
 <div id="backdrop" aria-hidden="true"></div>
 
-<main>
+<nav aria-label="Secciones">
+  <a href="#fotos" aria-current="page">Fotos</a>
+  <a href="#calendario">Calendario</a>
+</nav>
+
+<main id="fotos-page">
   <div class="side">
     <header><h1>Fotos del reloj</h1><p id="subtitle" class="soft">Buscando el reloj…</p></header>
     <div id="now" class="preview" hidden></div>
@@ -45,6 +51,46 @@
     <div id="grid"></div>
   </section>
 </main>
+
+<main id="calendar-page" hidden>
+  <div class="side">
+    <header><h1>Calendario del reloj</h1></header>
+    <button id="add-event" class="big accent" type="button"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Agregar evento</button>
+    <p id="events-notice" class="soft" role="status"></p>
+  </div>
+  <section id="events" aria-label="Eventos">
+    <div id="next-events" hidden><h2>Próximos</h2><div class="list"></div></div>
+    <details id="past-events" hidden><summary>Anteriores</summary><div class="list"></div></details>
+  </section>
+</main>
+
+<dialog id="event" aria-labelledby="event-title">
+  <form method="dialog" novalidate>
+    <div class="row"><h2 id="event-title">Nuevo evento</h2><button class="chip small" type="button" data-close>Cancelar</button></div>
+    <div id="kinds" role="group" aria-label="Tipo">
+      <button type="button" data-kind="event"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Evento</button>
+      <button type="button" data-kind="reminder"><svg viewBox="0 0 24 24"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 20.5h4"/></svg>Recordatorio</button>
+      <button type="button" data-kind="birthday"><svg viewBox="0 0 24 24"><path d="M4 20.5h16M5.5 20.5v-7a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v7M5.5 16c1.6 1.3 3.2 1.3 4.3 0 1.3 1.3 3 1.3 4.4 0 1.2 1.3 2.7 1.3 4.3 0M12 11.5V8M12 5.2v-.7"/></svg>Cumpleaños</button>
+    </div>
+    <label>Título<input id="event-name" type="text" maxlength="80" autocomplete="off" enterkeyhint="done"></label>
+    <label>Fecha<input id="event-date" type="date" min="1900-01-01" max="2200-12-31"></label>
+    <button id="all-day" class="between plain" type="button" aria-pressed="false">Todo el día<span class="switch" aria-hidden="true"></span></button>
+    <label id="event-time-row">Hora<input id="event-time" type="time"></label>
+    <label id="event-repeat-row">Repetir<select id="event-repeat">
+      <option value="never">No se repite</option>
+      <option value="daily">Todos los días</option>
+      <option value="weekly">Todas las semanas</option>
+      <option value="monthly">Todos los meses</option>
+      <option value="yearly">Todos los años</option>
+    </select></label>
+    <label>Avisar en el reloj<select id="event-notify"></select></label>
+    <p id="event-error" class="danger" role="alert" hidden></p>
+    <div class="buttons">
+      <button id="event-delete" class="chip danger" type="button">Borrar</button>
+      <button id="event-save" class="accent" type="submit">Guardar</button>
+    </div>
+  </form>
+</dialog>
 
 <dialog id="photo" aria-labelledby="photo-title">
   <div class="row"><h2 id="photo-title">Así se ve en el reloj</h2>

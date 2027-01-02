@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include "photobackup.h"
 
+#include "agendaevent.h"
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -121,6 +123,19 @@ bool PhotoBackup::update(const QString &id) const
 bool PhotoBackup::updateShow() const
 {
     return present() && Slideshow::load(m_library).save(m_card);
+}
+
+bool PhotoBackup::updateEvents() const
+{
+    // Without the file there is nothing to copy, and what the card has stays.
+    const QString from = AgendaFile::path(m_library);
+    return present() && (!QFile::exists(from) || copyFile(from, AgendaFile::path(m_card)));
+}
+
+bool PhotoBackup::restoreEvents() const
+{
+    const QString to = AgendaFile::path(m_library);
+    return present() && !QFile::exists(to) && copyFile(AgendaFile::path(m_card), to);
 }
 
 bool PhotoBackup::remove(const QStringList &ids) const

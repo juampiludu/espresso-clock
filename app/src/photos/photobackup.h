@@ -12,6 +12,7 @@
 //
 //   <card>/<id>/          as in PhotoStore
 //          show.json      the slideshow's settings
+//          events.json    the calendar's events
 //          old-<date>/    copies that were set aside, see setAside()
 //
 // A copy must outlive the library, so nothing here deletes a photo because the
@@ -38,6 +39,9 @@ public:
     // that is not in the library any more, is fine as it is.
     bool update(const QString &id) const;
     bool updateShow() const;
+    bool updateEvents() const;
+    // For a new installation: only if the library has no events.json.
+    bool restoreEvents() const;
     bool remove(const QStringList &ids) const;
     bool restore(const QString &id) const;
     // Moves these photos out of the way, without deleting them.

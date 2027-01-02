@@ -318,6 +318,104 @@ private slots:
         QCOMPARE(send("GET", "/photos/" + a + "/1/screen").status, 404);
     }
 
+    // ---- The calendar's events
+
+    void keepsTheEvents()
+    {
+        const auto event = [](const QString &title, int days, const char *more = "") {
+            return QStringLiteral(R"({"kind": "event", "title": "%1", "date": "%2", "repeat": "never"%3})")
+                .arg(title, QDate::currentDate().addDays(days).toString(Qt::ISODate), QLatin1String(more)).toUtf8();
+        };
+        const auto titles = [this] {
+            QStringList list;
+            for (const QJsonValue &e : send("GET", "/api/events").json()["events"].toArray())
+                list.append(e["title"].toString() + (e["next"].isString() ? "" : " (over)"));
+            return list;
+        };
+        QCOMPARE(titles(), QStringList());
+        QCOMPARE(send("POST", "/api/events", event("Later", 5)).status, 201);
+        QCOMPARE(send("POST", "/api/events", event("Long ago", -9)).status, 201);
+        QCOMPARE(send("POST", "/api/events", event("Past", -2)).status, 201);
+        const Reply added = send("POST", "/api/events", event("Soon", 1, R"(, "time": "15:30", "notify": 10)"));
+        QCOMPARE(added.status, 201);
+        QCOMPARE(titles(), (QStringList{"Soon", "Later", "Past (over)", "Long ago (over)"}));
+
+        const QJsonObject soon = added.json()["events"].toArray().at(0).toObject();
+        const QString path = "/api/events/" + soon["id"].toString();
+        QCOMPARE(soon["time"].toString(), "15:30");
+        QCOMPARE(send("PUT", path, event("Changed", 9)).status, 200);
+        QCOMPARE(titles().at(1), "Changed");
+        QCOMPARE(send("PUT", path, event("  ", 9)).json()["error"].toString(), "title");
+        QCOMPARE(send("PUT", "/api/events/none", event("x", 1)).status, 404);
+        QCOMPARE(send("POST", "/api/events", "[]").status, 400);
+        QCOMPARE(send("DELETE", path).status, 200);
+        QCOMPARE(send("DELETE", path).status, 404);
+        QCOMPARE(titles(), (QStringList{"Later", "Past (over)", "Long ago (over)"}));
+        QCOMPARE(send("POST", "/api/events", event("x", 1), "http://evil.example").status, 403);
+        QCOMPARE(send("GET", "/api/events", {}, {}, "evil.example").status, 403);
+
+        // On disk: another start has them.
+        m_service = std::make_unique<PhotoService>(m_dir->path());
+        QVERIFY(m_service->listen(QHostAddress::LocalHost, 0));
+        QCOMPARE(titles().size(), 3);
+    }
+
+    void eventsAreThrownAwayAfterAYear()
+    {
+        const auto event = [](const char *id, int days, AgendaEvent::Repeat repeat) {
+            AgendaEvent e;
+            e.id = e.title = QLatin1String(id);
+            e.date = QDate::currentDate().addYears(-1).addDays(days);
+            e.repeat = repeat;
+            return e;
+        };
+        QFile file(AgendaFile::path(m_dir->path()));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(AgendaFile::serialize({event("old", -1, AgendaEvent::Never), event("a year", 0, AgendaEvent::Never),
+                                          event("monthly", -400, AgendaEvent::Monthly)}));
+        file.close();
+        m_service = std::make_unique<PhotoService>(m_dir->path());
+        QVERIFY(m_service->listen(QHostAddress::LocalHost, 0));
+        const auto titles = [](const Reply &reply) {
+            QStringList list;
+            for (const QJsonValue &e : reply.json()["events"].toArray())
+                list.append(e["title"].toString());
+            return list;
+        };
+        // Not at the start, where the date may be wrong: with the next change.
+        QCOMPARE(titles(send("GET", "/api/events")).size(), 3);
+        QJsonObject added = event("new", 365, AgendaEvent::Never).toJson();
+        QCOMPARE(titles(send("POST", "/api/events", QJsonDocument(added).toJson())).contains("old"), false);
+        QCOMPARE(titles(send("GET", "/api/events")).size(), 3);
+        // One that would not last is refused, instead of vanishing.
+        added["date"] = QDate::currentDate().addYears(-2).toString(Qt::ISODate);
+        QCOMPARE(send("POST", "/api/events", QJsonDocument(added).toJson()).json()["error"].toString(), "old");
+    }
+
+    void theCardKeepsTheEvents()
+    {
+        QTemporaryDir card;
+        const QByteArray event = R"({"kind": "birthday", "title": "Ana", "date": "1990-05-20", "notify": 0})";
+        const auto restart = [&](const QString &library) {
+            m_service = std::make_unique<PhotoService>(library, card.path());
+            QVERIFY(m_service->listen(QHostAddress::LocalHost, 0));
+        };
+        const QString copy = AgendaFile::path(card.path());
+        restart(m_dir->path());
+        QCOMPARE(send("POST", "/api/events", event).status, 201);
+        QTRY_VERIFY(QFile::exists(copy));
+        // A new installation: they come back, and the empty library does not
+        // empty the card.
+        QTemporaryDir fresh;
+        restart(fresh.path());
+        QCOMPARE(send("GET", "/api/events").json()["events"].toArray().size(), 1);
+        QTRY_COMPARE(state()["card"].toObject()["state"].toString(), "ok");
+        QFile file(copy);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(AgendaFile::parse(file.readAll()).size(), 1);
+        m_service.reset();
+    }
+
     void anotherSiteCannotCommandIt()
     {
         const QString id = add(Qt::darkRed, Qt::darkRed);

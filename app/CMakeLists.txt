@@ -15,6 +15,7 @@ qt_standard_project_setup(REQUIRES 6.5)
 set(QT_QML_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml)
 
 add_subdirectory(src/imaging) # Image work without QML, shared with espresso-photos
+add_subdirectory(src/agenda)  # The calendar's events, shared with espresso-photos
 add_subdirectory(src/system)  # EspressoClock.System: C++ backends
 add_subdirectory(src/ui)      # EspressoClock.Ui: theme and reusable components
 add_subdirectory(src/app)     # EspressoClock: window and pages, plus the executable

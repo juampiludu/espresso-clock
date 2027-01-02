@@ -10,6 +10,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRandomGenerator>
 #include <QSaveFile>
 #include <QTcpServer>
 #include <QUrl>
@@ -86,8 +87,13 @@ PhotoService::PhotoService(const QString &library, const QString &card, QObject 
     if (deleted.open(QIODevice::ReadOnly))
         for (const QJsonValue &id : QJsonDocument::fromJson(deleted.readAll()).array())
             m_deleted.append(id.toString());
+    // A small file, and nobody can add an event before it is back.
+    m_backup.restoreEvents();
+    QFile events(AgendaFile::path(library));
+    if (events.open(QIODevice::ReadOnly))
+        m_events = AgendaFile::parse(events.readAll());
     m_toCopy = ids();
-    m_copyShow = true;
+    m_copyShow = m_copyEvents = true;
     nextCardStep();
 }
 
@@ -131,6 +137,7 @@ void PhotoService::addRoutes()
     };
     page("/", "index.html", "text/html; charset=utf-8");
     page("/app.js", "app.js", "text/javascript; charset=utf-8");
+    page("/calendar.js", "calendar.js", "text/javascript; charset=utf-8");
     page("/style.css", "style.css", "text/css; charset=utf-8");
     page("/icon.svg", "icon.svg", "image/svg+xml");
     page("/outfit.ttf", "outfit.ttf", "font/ttf");
@@ -176,6 +183,24 @@ void PhotoService::addRoutes()
         auto refused = refuse(request);
         return refused ? std::move(*refused) : setCardAside();
     });
+    m_server.route(QStringLiteral("/api/events"), Method::Get, this, [this](const QHttpServerRequest &request) {
+        auto refused = refuse(request);
+        return refused ? std::move(*refused) : Response(describeEvents());
+    });
+    m_server.route(QStringLiteral("/api/events"), Method::Post, this, [this](const QHttpServerRequest &request) {
+        auto refused = refuse(request);
+        return refused ? std::move(*refused) : addEvent(request);
+    });
+    m_server.route(QStringLiteral("/api/events/<arg>"), Method::Put, this,
+                   [this](const QString &id, const QHttpServerRequest &request) {
+                       auto refused = refuse(request);
+                       return refused ? std::move(*refused) : changeEvent(id, request);
+                   });
+    m_server.route(QStringLiteral("/api/events/<arg>"), Method::Delete, this,
+                   [this](const QString &id, const QHttpServerRequest &request) {
+                       auto refused = refuse(request);
+                       return refused ? std::move(*refused) : deleteEvent(id);
+                   });
     m_server.route(QStringLiteral("/photos/<arg>/<arg>/<arg>"), Method::Get, this,
                    [this](const QString &id, int rev, const QString &kind, const QHttpServerRequest &request) {
                        auto refused = refuse(request);
@@ -402,6 +427,101 @@ void PhotoService::setReceiving(int number, int of)
     saveShow(); // tells whoever watches the library
 }
 
+// ---- The calendar's events ----------------------------------------------------
+
+QHttpServerResponse PhotoService::addEvent(const QHttpServerRequest &request)
+{
+    const QList<AgendaEvent> events = keptEvents();
+    if (events.size() >= AgendaEvent::kMaxEvents)
+        return failure(Status::InsufficientStorage, "full");
+    const auto json = jsonBody(request);
+    QString wrong = QStringLiteral("json");
+    auto event = json ? AgendaEvent::fromJson(*json, &wrong) : std::nullopt;
+    if (!event)
+        return failure(Status::BadRequest, qPrintable(wrong));
+    if (event->isOld(QDate::currentDate()))
+        return failure(Status::BadRequest, "old"); // the next change would take it
+    event->id = QString::number(QRandomGenerator::global()->generate64(), 16).rightJustified(16, u'0');
+    return saveEvents(events + QList{*event}, Status::Created);
+}
+
+QHttpServerResponse PhotoService::changeEvent(const QString &id, const QHttpServerRequest &request)
+{
+    QList<AgendaEvent> events = keptEvents();
+    const auto old = std::find_if(events.begin(), events.end(), [&](const AgendaEvent &e) { return e.id == id; });
+    if (old == events.end())
+        return failure(Status::NotFound, "missing");
+    const auto json = jsonBody(request);
+    QString wrong = QStringLiteral("json");
+    const auto event = json ? AgendaEvent::fromJson(*json, &wrong) : std::nullopt;
+    if (!event)
+        return failure(Status::BadRequest, qPrintable(wrong));
+    if (event->isOld(QDate::currentDate()))
+        return failure(Status::BadRequest, "old"); // the next change would take it
+    *old = *event;
+    old->id = id;
+    return saveEvents(events, Status::Ok);
+}
+
+QHttpServerResponse PhotoService::deleteEvent(const QString &id)
+{
+    QList<AgendaEvent> events = keptEvents();
+    if (events.removeIf([&](const AgendaEvent &e) { return e.id == id; }) == 0)
+        return failure(Status::NotFound, "missing");
+    return saveEvents(events, Status::Ok);
+}
+
+QList<AgendaEvent> PhotoService::keptEvents() const
+{
+    QList<AgendaEvent> events = m_events;
+    events.removeIf([today = QDate::currentDate()](const AgendaEvent &e) { return e.isOld(today); });
+    return events;
+}
+
+// Nothing changes here unless it is on the disk.
+QHttpServerResponse PhotoService::saveEvents(const QList<AgendaEvent> &events, Status status)
+{
+    QSaveFile file(AgendaFile::path(m_library));
+    const QByteArray json = AgendaFile::serialize(events);
+    if (!file.open(QIODevice::WriteOnly) || file.write(json) != json.size() || !file.commit())
+        return failure(Status::InternalServerError, "write");
+    m_events = events;
+    m_copyEvents = true;
+    nextCardStep();
+    return {describeEvents(), status};
+}
+
+// Each one with the next day it happens, without it if that is over: those go
+// last, the latest first.
+QJsonObject PhotoService::describeEvents() const
+{
+    const QDateTime now = QDateTime::currentDateTime();
+    struct Entry { QDate next; const AgendaEvent *event; };
+    QList<Entry> entries;
+    for (const AgendaEvent &event : m_events) {
+        QDate next = event.next(now.date());
+        if (next == now.date() && !event.isAllDay() && event.time < now.time())
+            next = event.next(next.addDays(1)); // today's is over
+        entries.append({next, &event});
+    }
+    std::stable_sort(entries.begin(), entries.end(), [](const Entry &a, const Entry &b) {
+        if (a.next.isValid() != b.next.isValid())
+            return a.next.isValid();
+        if (!a.next.isValid())
+            return a.event->date > b.event->date;
+        // A whole day before its hours: an invalid time compares as midnight.
+        return a.next != b.next ? a.next < b.next : a.event->time < b.event->time;
+    });
+    QJsonArray events;
+    for (const Entry &entry : entries) {
+        QJsonObject json = entry.event->toJson();
+        if (entry.next.isValid())
+            json[QStringLiteral("next")] = entry.next.toString(Qt::ISODate);
+        events.append(json);
+    }
+    return {{QStringLiteral("events"), events}, {QStringLiteral("max"), AgendaEvent::kMaxEvents}};
+}
+
 // ---- The copy on the microSD -------------------------------------------------
 
 QHttpServerResponse PhotoService::restoreCard()
@@ -524,6 +644,14 @@ void PhotoService::nextCardStep()
                 // Deleted or uploaded again since it looked.
                 m_restorable.removeIf([this](const QString &id) { return m_deleted.contains(id) || has(id); });
             };
+        };
+    } else if (m_copyEvents) {
+        m_copyEvents = false;
+        undo = [this] { m_copyEvents = true; };
+        step = [backup = m_backup]() -> Finish {
+            if (!backup.updateEvents())
+                return {};
+            return [] {};
         };
     } else if (m_copyShow && m_restorable.isEmpty()) {
         // While something waits to be brought back, its settings wait too.

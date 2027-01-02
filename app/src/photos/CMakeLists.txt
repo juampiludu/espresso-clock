@@ -4,13 +4,13 @@
 qt_add_library(espresso_photoservice STATIC
     photoservice.h photoservice.cpp photobackup.h photobackup.cpp)
 target_include_directories(espresso_photoservice PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(espresso_photoservice PUBLIC espresso_imaging Qt6::HttpServer Qt6::Concurrent)
+target_link_libraries(espresso_photoservice PUBLIC espresso_imaging espresso_agenda Qt6::HttpServer Qt6::Concurrent)
 
 # The web page, inside the binary.
 set(font ../ui/fonts/Outfit-Variable.ttf)
 set_source_files_properties(${font} PROPERTIES QT_RESOURCE_ALIAS web/outfit.ttf)
 qt_add_resources(espresso_photoservice web PREFIX "/" FILES
-    web/index.html web/style.css web/app.js web/icon.svg
+    web/index.html web/style.css web/app.js web/calendar.js web/icon.svg
     web/heic.js web/libheif/libheif.js web/libheif/libheif.wasm ${font})
 
 qt_add_executable(espresso-photos main.cpp)
