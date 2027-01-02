@@ -13,6 +13,11 @@ target_link_libraries(tst_system PRIVATE Qt6::Test espresso_system)
 add_test(NAME tst_system COMMAND tst_system)
 set_tests_properties(tst_system PROPERTIES ENVIRONMENT "ESPRESSO_WALLPAPER=/nonexistent")
 
+qt_add_executable(tst_agenda tst_agenda.cpp)
+target_link_libraries(tst_agenda PRIVATE Qt6::Test Qt6::HttpServer espresso_system)
+add_test(NAME tst_agenda COMMAND tst_agenda)
+set_tests_properties(tst_agenda PROPERTIES ENVIRONMENT "TZ=America/Argentina/Cordoba")
+
 qt_add_executable(tst_ui tst_ui.cpp)
 target_link_libraries(tst_ui PRIVATE Qt6::Test espresso_ui)
 # The calendar math is a plain ES module; the test loads it from the source tree.
@@ -30,4 +35,4 @@ add_test(NAME tst_app COMMAND tst_app)
 # No sysfs, weather or wallpaper: the backends report "not available"
 # (and the weather never goes to the network).
 set_tests_properties(tst_app PROPERTIES ENVIRONMENT
-    "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;ESPRESSO_SYSFS_ROOT=/nonexistent;ESPRESSO_WEATHER_FILE=/nonexistent;ESPRESSO_WEATHER_URL=off;ESPRESSO_WALLPAPER=/nonexistent;ESPRESSO_PHOTOS=/nonexistent;ESPRESSO_PREFERENCES=/nonexistent/preferences.json;ESPRESSO_DRY_POWER=1")
+    "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;ESPRESSO_SYSFS_ROOT=/nonexistent;ESPRESSO_WEATHER_FILE=/nonexistent;ESPRESSO_WEATHER_URL=off;ESPRESSO_WALLPAPER=/nonexistent;ESPRESSO_PHOTOS=/nonexistent;ESPRESSO_PREFERENCES=/nonexistent/preferences.json;ESPRESSO_DRY_POWER=1;ESPRESSO_HOLIDAYS=/nonexistent;ESPRESSO_HOLIDAYS_URL=off;ESPRESSO_AGENDA_STATE=/nonexistent/agenda.json")

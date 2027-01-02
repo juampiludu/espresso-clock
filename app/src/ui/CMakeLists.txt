@@ -7,7 +7,7 @@ qt_add_library(espresso_ui STATIC)
 set_source_files_properties(Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 set(ICONS
-    alert arrow-left battery battery-alert battery-full battery-level battery-thermo bolt calendar check chevron-left chevron-right clock cloud cloud-off download
+    alert arrow-left battery battery-alert battery-full battery-level battery-thermo bell bolt cake calendar check chevron-left chevron-right clock cloud cloud-off download
     drop edit fog gauge image info lock moon more next-photo palette phone pin plus power rain restart
     plug plug-off rotate saver screen-off sdcard settings snow storm sun sunrise terminal thermometer trash umbrella weather wifi
     wifi-off wind wrench
@@ -40,6 +40,8 @@ qt_add_qml_module(espresso_ui
         WeatherCard.qml
         PillSlider.qml
         InfoPill.qml
+        NoticePill.qml
+        ScrollMark.qml
         SettingHeader.qml
         SettingLabel.qml
         SettingRow.qml

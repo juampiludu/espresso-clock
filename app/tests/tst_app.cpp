@@ -3,6 +3,7 @@
 // Integration tests: the real Main.qml in an offscreen window, driven with
 // synthetic touches. They check the gestures that unit tests cannot see:
 // which touches change the page and which pull the quick panel down.
+#include "agendaevent.h"
 #include "imageproviders.h"
 #include "photoservice.h"
 #include "photostore.h"
@@ -17,6 +18,7 @@
 #include <QQmlApplicationEngine>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QSaveFile>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -119,7 +121,10 @@ private:
     // Taps the middle of the item named `name`, once it is visible and still.
     void tapItem(const QString &name)
     {
-        QQuickItem *item = findItem(m_window->contentItem(), name);
+        tapItem(findItem(m_window->contentItem(), name), name);
+    }
+    void tapItem(QQuickItem *item, const QString &name)
+    {
         QVERIFY2(item, qPrintable(name));
         QTRY_VERIFY2(item->isVisible(), qPrintable(name));
         // Where it ends up: a new list is laid out, or a page slides in.
@@ -173,6 +178,56 @@ private:
         m_engine = nullptr;
         m_window = nullptr;
     }
+    // A panel light in m_run, for the tests that turn the screen off.
+    QString fakeBacklight()
+    {
+        const QString device = m_run.filePath("sys/class/backlight/panel");
+        QDir().mkpath(device);
+        for (const char *name : {"max_brightness", "brightness"}) {
+            QFile file(device + '/' + name);
+            if (file.open(QIODevice::WriteOnly))
+                file.write("7");
+        }
+        return device;
+    }
+    void startAppWithLight()
+    {
+        const QByteArray before = qgetenv("ESPRESSO_SYSFS_ROOT");
+        qputenv("ESPRESSO_SYSFS_ROOT", QFile::encodeName(m_run.filePath("sys")));
+        startApp();
+        qputenv("ESPRESSO_SYSFS_ROOT", before);
+    }
+    QObject *agenda() const { return m_engine->singletonInstance<QObject *>("EspressoClock.System", "Agenda"); }
+    // events.json, as espresso-photos leaves it.
+    void writeEvents(const QByteArray &events)
+    {
+        QSaveFile file(AgendaFile::path(m_run.filePath("photos")));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(R"({"version": 1, "events": [)" + events + "]}");
+        QVERIFY(file.commit());
+    }
+    void startAppAt(const char *time)
+    {
+        stopApp();
+        qputenv("ESPRESSO_FIXED_TIME", time);
+        startApp();
+        qunsetenv("ESPRESSO_FIXED_TIME");
+    }
+    // The clock of these tests stands still: this is the next minute.
+    void passTo(const char *time)
+    {
+        agenda()->setProperty("now", QDateTime::fromString(QLatin1String(time), Qt::ISODate));
+    }
+    QQuickItem *reminder() const { return findItem(m_window->contentItem(), QStringLiteral("reminder")); }
+    bool reminderShown() const { return reminder()->property("shown").toBool(); }
+    QString textOf(const QString &name) const
+    {
+        return findItem(m_window->contentItem(), name)->property("text").toString();
+    }
+    int rowsOfTheDay() const
+    {
+        return findItem(m_window->contentItem(), QStringLiteral("dayList"))->property("count").toInt();
+    }
     QObject *theme() const { return m_engine->singletonInstance<QObject *>("EspressoClock.Ui", "Theme"); }
 
 private slots:
@@ -189,6 +244,8 @@ private slots:
         qputenv("ESPRESSO_DRY_POWER", "1"); // Power only logs what it would do
         QFile::remove(m_run.filePath("preferences.json"));
         qputenv("ESPRESSO_PREFERENCES", QFile::encodeName(m_run.filePath("preferences.json")));
+        QFile::remove(m_run.filePath("agenda.json"));
+        qputenv("ESPRESSO_AGENDA_STATE", QFile::encodeName(m_run.filePath("agenda.json")));
         m_touch = QTest::createTouchDevice();
         startApp();
         QCOMPARE(page(), 0);
@@ -611,9 +668,9 @@ private slots:
         QTest::qWait(500);
         tapItem("tabAdd");
         QTRY_VERIFY(shows("addPhotos"));
-        tapItem("photosBack");
-        tapItem("photosBack");
+        tapItem("photosBack"); // to the tab, where it was opened
         QTRY_COMPARE(appId(), QString());
+        QCOMPARE(page(), 3);
         QTest::qWait(400); // the dissolve: the tab is back
         tapItem("tabPhotos");
         QTRY_VERIFY(shows("photosAdd"));
@@ -682,24 +739,154 @@ private slots:
         QTRY_COMPARE(dialogMode(), QString());
     }
 
+    // ---- The agenda
+
+    void todaysEventsLeadToTheCalendar()
+    {
+        startAppAt("2027-01-04T14:00");
+        QVERIFY(!shows("todayChips"));
+        writeEvents(R"(
+            {"id": "a", "kind": "event", "title": "Dentista", "date": "2027-01-04", "time": "15:30", "repeat": "never", "notify": -1},
+            {"id": "b", "kind": "reminder", "title": "Basura", "date": "2027-01-04", "time": "21:00", "repeat": "weekly", "notify": -1},
+            {"id": "c", "kind": "birthday", "title": "Ana", "date": "1990-01-04", "repeat": "yearly", "notify": -1})");
+        QTRY_VERIFY(shows("todayChips"));
+        const QQuickItem *chips = findItem(m_window->contentItem(), "todayChips");
+        QCOMPARE(chips->property("more").toInt(), 1);
+        tapItem("todayChips");
+        QTRY_COMPARE(page(), 2);
+        QCOMPARE(textOf("chosenDay"), "Lunes 4 de enero");
+        QCOMPARE(rowsOfTheDay(), 3);
+
+        tapItem("day_2027-1-11"); // the reminder, a week later
+        QTRY_COMPARE(textOf("chosenDay"), "Lunes 11 de enero");
+        QCOMPARE(rowsOfTheDay(), 1);
+        tapItem("day_2027-1-12");
+        QTRY_COMPARE(rowsOfTheDay(), 0);
+        // A day of the next month goes there: Carnival, by the law.
+        tapItem("day_2027-2-7");
+        QTRY_COMPARE(textOf("chosenDay"), "Domingo 7 de febrero");
+        tapItem("day_2027-2-8");
+        QTRY_COMPARE(textOf("chosenDay"), "Lunes 8 de febrero");
+        QCOMPARE(rowsOfTheDay(), 2); // and the reminder
+        tapItem("calendarToday");
+        QTRY_COMPARE(textOf("chosenDay"), "Lunes 4 de enero");
+        QVERIFY(shows("day_2027-1-4"));
+
+        // The reminder is done with a tap, and not any more with another.
+        const auto left = [this] { return agenda()->property("today").toList().size(); };
+        tapItem("row_b");
+        QTRY_COMPARE(left(), 2);
+        tapItem("row_b");
+        QTRY_COMPARE(left(), 3);
+        tapItem("row_a"); // an event: nothing
+        QTest::qWait(100);
+        QCOMPARE(left(), 3);
+
+        // + shows how to add one, and back returns here.
+        tapItem("calendarAdd");
+        QTRY_VERIFY(shows("addPhotos"));
+        QCOMPARE(findItem(m_window->contentItem(), "addPhotos")->property("path").toString(), "/#2027-01-04");
+        tapItem("photosBack");
+        QTRY_COMPARE(appId(), QString());
+        QCOMPARE(page(), 2);
+
+        // More than what fits: it scrolls, and a mark says so.
+        QVERIFY(!shows("dayScroll"));
+        QByteArrayList many;
+        for (int i = 0; i < 8; ++i)
+            many.append(R"({"id": "m%", "kind": "event", "title": "x", "date": "2027-01-04", "repeat": "never", "notify": -1})");
+        for (int i = 0; i < many.size(); ++i)
+            many[i].replace('%', QByteArray::number(i));
+        writeEvents(many.join(','));
+        QTRY_COMPARE(rowsOfTheDay(), 8);
+        QTRY_VERIFY(shows("dayScroll"));
+        QQuickItem *list = findItem(m_window->contentItem(), "dayList");
+        const QPoint middle = list->mapToScene(QPointF(list->width() / 2, list->height() / 2)).toPoint();
+        swipe(middle + QPoint(0, 50), middle - QPoint(0, 60));
+        QTRY_VERIFY(list->property("contentY").toReal() > 20);
+        QCOMPARE(page(), 2);
+    }
+
+    void aReminderIsAnswered()
+    {
+        writeEvents(R"({"id": "b", "kind": "reminder", "title": "Basura", "date": "2027-01-04", "time": "21:00", "repeat": "daily", "notify": 0})");
+        startAppAt("2027-01-04T20:59");
+        QVERIFY(!reminderShown());
+        passTo("2027-01-04T21:00");
+        QVERIFY(reminderShown());
+        QCOMPARE(reminder()->property("title").toString(), "Basura");
+
+        // One at a time: the battery first. And none over the panel.
+        publish("state=unplugged\ndischarge_notice=1\n");
+        QTRY_VERIFY(noticeShown());
+        QVERIFY(!reminderShown());
+        publish("state=charging_fast\ndischarge_notice=0\n");
+        QTRY_VERIFY(reminderShown());
+        panel()->setProperty("progress", 1.0);
+        QVERIFY(!reminderShown());
+        panel()->setProperty("progress", 0.0);
+
+        tapItem(findItem(reminder(), "noticeSecond"), "En 10 min");
+        QTRY_VERIFY(!reminderShown());
+        passTo("2027-01-04T21:09");
+        QVERIFY(!reminderShown());
+        passTo("2027-01-04T21:10");
+        QVERIFY(reminderShown());
+        QVERIFY(shows("todayChips"));
+        tapItem(findItem(reminder(), "noticeDismiss"), "Listo");
+        QTRY_VERIFY(!reminderShown());
+        QVERIFY(!shows("todayChips")); // done
+        passTo("2027-01-04T21:30");
+        QVERIFY(!reminderShown());
+        QCOMPARE(panelProgress(), 0.0); // the taps did not go through
+    }
+
+    void aReminderTurnsTheScreenOn()
+    {
+        writeEvents(R"({"id": "b", "kind": "reminder", "title": "Basura", "date": "2027-01-04", "time": "21:00", "repeat": "daily", "notify": 0})");
+        stopApp();
+        fakeBacklight();
+        qputenv("ESPRESSO_FIXED_TIME", "2027-01-04T20:59");
+        startAppWithLight();
+        qunsetenv("ESPRESSO_FIXED_TIME");
+        QObject *light = m_engine->singletonInstance<QObject *>("EspressoClock.System", "Backlight");
+        QObject *offAgain = m_window->findChild<QObject *>("offAgain");
+        QVERIFY(offAgain);
+        offAgain->setProperty("interval", 300);
+
+        // Nobody comes: off again, and it is still there later.
+        light->setProperty("on", false);
+        passTo("2027-01-04T21:00");
+        QVERIFY(light->property("on").toBool());
+        QTRY_VERIFY(!light->property("on").toBool());
+        QVERIFY(reminderShown());
+
+        // Somebody touches it: it stays on.
+        offAgain->setProperty("interval", 60000);
+        QMetaObject::invokeMethod(agenda(), "finish");
+        passTo("2027-01-05T21:00");
+        QVERIFY(light->property("on").toBool());
+        QVERIFY(offAgain->property("running").toBool());
+        swipe({40, 300}, {40, 300}, 1);
+        QTRY_VERIFY(!offAgain->property("running").toBool());
+        QVERIFY(light->property("on").toBool());
+
+        // It was on already: nothing turns it off.
+        QMetaObject::invokeMethod(agenda(), "finish");
+        passTo("2027-01-06T21:00");
+        QVERIFY(reminderShown());
+        QVERIFY(!offAgain->property("running").toBool());
+    }
+
     void aTouchOnlyWakesTheScreen()
     {
         stopApp();
-        const QString device = m_run.filePath("sys/class/backlight/panel");
-        QVERIFY(QDir().mkpath(device));
-        for (const char *name : {"max_brightness", "brightness"}) {
-            QFile file(device + '/' + name);
-            QVERIFY(file.open(QIODevice::WriteOnly));
-            file.write("7");
-        }
+        const QString device = fakeBacklight();
         const auto brightness = [&] {
             QFile file(device + "/brightness");
             return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
         };
-        const QByteArray before = qgetenv("ESPRESSO_SYSFS_ROOT");
-        qputenv("ESPRESSO_SYSFS_ROOT", QFile::encodeName(m_run.filePath("sys")));
-        startApp();
-        qputenv("ESPRESSO_SYSFS_ROOT", before);
+        startAppWithLight();
 
         panel()->setProperty("progress", 1.0);
         tapItem("screenOff");

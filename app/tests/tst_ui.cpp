@@ -118,19 +118,22 @@ private slots:
         QCOMPARE(call("isoWeek", {date(2027, 0, 1)}).toInt(), 53);
 
         // December 2026 starts on a Tuesday: the grid starts on Monday 30 Nov.
-        const QJSValue cells = call("monthCells", {2026, 11, date(2026, 11, 18)});
+        const QJSValue marks = engine.evaluate(
+            "({'2026-12-25': {holiday: true, event: true}, '2026-11-30': {holiday: true}})");
+        const QJSValue cells = call("monthCells", {2026, 11, date(2026, 11, 18), marks});
         QCOMPARE(cells.property(QStringLiteral("length")).toInt(), 42);
         QCOMPARE(cells.property(0).property(QStringLiteral("day")).toInt(), 30);
         QVERIFY(!cells.property(0).property(QStringLiteral("inMonth")).toBool());
+        QVERIFY(!cells.property(0).property(QStringLiteral("holiday")).toBool()); // of another month
         const QJSValue today = cells.property(18); // Friday 18
         QCOMPARE(today.property(QStringLiteral("day")).toInt(), 18);
         QVERIFY(today.property(QStringLiteral("isToday")).toBool());
-        QCOMPARE(cells.property(25).property(QStringLiteral("holiday")).toString(), QStringLiteral("Navidad"));
-
-        const QJSValue may = call("holidaysOf", {4});
-        QCOMPARE(may.property(QStringLiteral("length")).toInt(), 2);
-        QCOMPARE(may.property(0).property(QStringLiteral("day")).toInt(), 1);
-        QCOMPARE(call("holidaysOf", {1}).property(QStringLiteral("length")).toInt(), 0);
+        QVERIFY(!today.property(QStringLiteral("event")).toBool());
+        QVERIFY(cells.property(25).property(QStringLiteral("holiday")).toBool());
+        QVERIFY(cells.property(25).property(QStringLiteral("event")).toBool());
+        // A month that starts on a Monday shows no days of the one before.
+        QCOMPARE(call("dayKey", {call("firstCell", {2027, 1})}).toString(), QStringLiteral("2027-2-1"));
+        QCOMPARE(call("isoDay", {date(2027, 0, 5)}).toString(), QStringLiteral("2027-01-05"));
     }
 
     void rendersInTheRequestedColorAndSize()

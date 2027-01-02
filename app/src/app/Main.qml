@@ -8,7 +8,8 @@
 //   - an app, over the pages, when one is open (Ajustes, Fondos y fotos);
 //   - the status bar on top and the tab bar at the bottom;
 //   - the quick panel, pulled down from the top edge;
-//   - the discharge notice, over the status bar (hidden while the panel is open);
+//   - the notices (discharge, reminders), over the status bar, one at a time
+//     (hidden while the panel is open);
 //   - the power dialog, over a blurred still of all of the above;
 //   - while the screen is off, a layer that wakes it with a touch.
 pragma ComponentBehavior: Bound
@@ -109,12 +110,14 @@ Window {
     // One preference, everywhere a time is written.
     Binding { target: Clock; property: "hour24"; value: Preferences.hour24 }
     Binding { target: Weather; property: "hour24"; value: Preferences.hour24 }
+    Binding { target: Agenda; property: "hour24"; value: Preferences.hour24 }
 
     // The power button (user, 2026-12-31), as on a phone: a short press turns
     // the screen off or on, a long one asks what to do.
     Connections {
         target: PowerButton
         function onShortPressed() {
+            offAgain.stop()
             if (Backlight.on) {
                 powerDialog.cancel()
                 panel.close()
@@ -122,6 +125,7 @@ Window {
             Backlight.on = !Backlight.on
         }
         function onLongPressed() {
+            offAgain.stop()
             Backlight.on = true
             powerDialog.show("menu")
         }
@@ -133,6 +137,28 @@ Window {
         target: Weather
         property: "online"
         value: Network.connected
+    }
+    // And so does the check of the holidays. The agenda lives by the clock's
+    // minutes: it has no timer.
+    Binding { target: Agenda; property: "online"; value: Network.connected }
+    Binding { target: Agenda; property: "now"; value: Clock.now }
+
+    // A reminder turns the screen on, as on a phone. If nobody touches it, the
+    // screen goes off again in a minute, and the reminder waits there.
+    Connections {
+        target: Agenda
+        function onAnnounced() {
+            if (Backlight.on)
+                return
+            Backlight.on = true
+            offAgain.start()
+        }
+    }
+    Timer {
+        id: offAgain
+        objectName: "offAgain"
+        interval: 60000
+        onTriggered: Backlight.on = false
     }
 
     // Everything on screen lives in this item, so the whole UI can turn
@@ -193,9 +219,14 @@ Window {
                         width: pager.width
                         height: pager.height
                         onWeatherRequested: pager.currentIndex = 1
+                        onCalendarRequested: pager.currentIndex = 2
                     }
                     WeatherPage { width: pager.width; height: pager.height }
-                    CalendarPage { width: pager.width; height: pager.height }
+                    CalendarPage {
+                        width: pager.width
+                        height: pager.height
+                        onAddRequested: day => root.openApp("fotos", "evento/" + day)
+                    }
                     SettingsTab {
                         width: pager.width
                         height: pager.height
@@ -321,6 +352,15 @@ Window {
                 anchors.topMargin: 12
                 covered: panel.progress > 0
             }
+
+            ReminderNotice {
+                id: reminder
+                objectName: "reminder"
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.top: parent.top
+                anchors.topMargin: 12
+                covered: panel.progress > 0 || notice.raised
+            }
         }
 
         PowerDialog {
@@ -338,6 +378,12 @@ Window {
                 else
                     Power.rebootInto(mode) // recovery or download
             }
+        }
+
+        // Somebody is here: the screen that a reminder turned on stays on.
+        Item {
+            anchors.fill: parent
+            PointHandler { onActiveChanged: if (active) offAgain.stop() }
         }
 
         // The screen is off (Backlight): the first touch only turns it on. It

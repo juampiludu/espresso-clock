@@ -213,7 +213,7 @@ Item {
                 objectName: "tabAdd"
                 icon: "phone"
                 title: "Agregar desde el celular"
-                subtitle: "Fotos, con un código QR"
+                subtitle: "Fotos y eventos, con un código QR"
                 onClicked: page.appRequested("fotos", "agregar")
             }
             Entry {

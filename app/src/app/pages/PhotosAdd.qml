@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 //
-// "Agregar fotos": how to open the web page from another device. The QR code
-// has the current IP address, not the name: some phones cannot look up .local
-// names. It follows the address when it changes.
+// "Agregar fotos y eventos": how to open the web page from another device; it
+// is the same one for both. The QR code has the current IP address, not the
+// name: some phones cannot look up .local names. It follows the address when it
+// changes.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -12,6 +13,7 @@ import EspressoClock.System
 Item {
     id: view
 
+    property string path: "" // where in the page the code leads
     readonly property string address: Network.connected ? Network.address : ""
     readonly property bool receiving: Photos.receivingOf > 0
 
@@ -67,7 +69,7 @@ Item {
             height: 292
             visible: view.address !== ""
             sourceSize: Qt.size(width, height)
-            source: visible ? "image://qr/" + encodeURIComponent("http://" + view.address + Photos.portSuffix) : ""
+            source: visible ? "image://qr/" + encodeURIComponent("http://" + view.address + Photos.portSuffix + view.path) : ""
         }
         Column {
             anchors.centerIn: parent
@@ -95,7 +97,7 @@ Item {
             spacing: 16
             Step { number: 1; title: "Abrí la cámara del celular"; hint: "Tiene que usar el mismo Wi-Fi que la tablet" }
             Step { number: 2; title: "Apuntá al código"; hint: "Tocá el enlace que aparece" }
-            Step { number: 3; title: "Elegí tus fotos"; hint: "Aparecen solas en el reloj" }
+            Step { number: 3; title: "Elegí fotos o agregá eventos"; hint: "Aparecen solos en el reloj" }
         }
 
         Card {
@@ -147,7 +149,7 @@ Item {
                     height: status.height
                     Label {
                         id: status
-                        text: view.receiving ? "Recibiendo fotos" : "Esperando fotos…"
+                        text: view.receiving ? "Recibiendo fotos" : "Esperando…"
                         color: view.receiving ? Theme.textOnAccent : Theme.ink
                         font.pixelSize: 16
                         font.weight: Font.DemiBold

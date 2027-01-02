@@ -16,9 +16,14 @@ import EspressoClock.System
 Item {
     id: screen
 
-    // Development: grilla, agregar, foto or borrar (the current photo's).
+    // agregar: the QR code. evento/2027-01-15: the same, but the code opens the
+    // form for an event on that day. Back leaves both of them to where they were
+    // opened (user, 2027-01-02); only the grid's own button returns to the grid.
+    // Development: also grilla, foto or borrar (the current photo's).
     property string startView: ""
     property string view: "grilla"
+    readonly property bool forEvent: startView.startsWith("evento")
+    readonly property bool onlyAdds: startView === "agregar" || forEvent
     readonly property bool immersive: view === "foto"
 
     signal closed()
@@ -28,13 +33,13 @@ Item {
         view = "foto"
     }
     function back() {
-        if (view === "grilla")
+        if (view === "grilla" || onlyAdds)
             closed()
         else
             view = "grilla"
     }
 
-    Component.onCompleted: if (startView === "agregar") view = startView
+    Component.onCompleted: if (onlyAdds) view = "agregar"
     Connections {
         target: Photos
         function onChanged() {
@@ -144,7 +149,7 @@ Item {
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
-                text: screen.view === "agregar" ? "Agregar fotos" : "Fondos y fotos"
+                text: screen.view === "agregar" ? "Agregar fotos y eventos" : "Fondos y fotos"
                 color: Theme.ink
                 font.family: Theme.fontFamily
                 font.pixelSize: Theme.textXl
@@ -385,6 +390,12 @@ Item {
                     }
                 }
             }
+            // In the gap that the last column leaves.
+            ScrollMark {
+                view: grid
+                anchors.right: grid.right
+                anchors.rightMargin: 4
+            }
 
             // The copy on the microSD.
             Card {
@@ -511,6 +522,7 @@ Item {
             shown: screen.view === "agregar"
             PhotosAdd {
                 objectName: "addPhotos"
+                path: screen.forEvent ? "/#" + (screen.startView.split("/")[1] ?? "calendario") : ""
                 anchors.fill: parent
                 anchors.topMargin: 125
                 anchors.bottomMargin: 20

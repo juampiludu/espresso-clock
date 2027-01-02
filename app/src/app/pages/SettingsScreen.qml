@@ -122,4 +122,9 @@ Item {
             onLoaded: detail.contentY = 0
         }
     }
+    ScrollMark {
+        view: detail
+        anchors.left: detail.right
+        anchors.leftMargin: 8
+    }
 }
